@@ -49,3 +49,45 @@ def test_mrt_fixture(mrt_bytes, station_coords):
     t01 = next(x for x in r.records if x.source_record_id == "T01")
     assert t01.accessibility["accessible_toilet"] is True
     assert t01.name == "捷運測試一站"
+
+
+def _adapter(key):
+    from app.etl.adapters.registry import ADAPTERS
+    return ADAPTERS[key]
+
+
+def test_toilet_split_by_accessible_seats():
+    csv = ("行政區,公廁類別,公廁名稱,公廁地址,經度,緯度,管理單位,座數,特優級,優等級,普通級,改善級 ,無障礙廁座數,親子廁座數,其他設施,照護床位置,污物盆位置\n"
+           "士林區,公園,甲公園,臺北市士林區雨聲街120號,121.532685,25.104036,甲,8,0,8,0,0,2,0,,,\n"
+           "士林區,公園,乙公園,臺北市士林區福林路,121.53547,25.098298,乙,3,0,3,0,0,0,0,,,\n")
+    r = _adapter("taipei_public_toilet").parse(csv.encode("utf-8-sig"))
+    assert {x.name: x.type.value for x in r.records} == {"甲公園": "accessible_toilet", "乙公園": "public_toilet"}
+
+
+def test_twd97_and_missing_coords_parking():
+    csv = ("編號,行政區,停車場名稱,地址,身心障礙汽車格位統計數值,身心障礙機車格位統計數值,無障礙電梯,無障礙廁所,無障礙樓梯扶手,TMPX,TMPY,QUERYSERVICECODE\n"
+           "1,士林區,甲停車場,臺北市士林區承德路4段175號,5,,,v,v,,,\n"
+           "2,士林區,乙停車場,臺北市士林區前港街45號,11,,v,v,v,302485.636,2775299.133,X\n")
+    r = _adapter("taipei_parking_accessible").parse(csv.encode("utf-8-sig"))
+    assert [x.name for x in r.records] == ["乙停車場"]
+    assert 25.0 < r.records[0].lat < 25.2 and 121.4 < r.records[0].lng < 121.6
+    assert r.records[0].accessibility["elevator"] is True
+    assert [i.code for i in r.issues] == ["missing_coordinates"]
+
+
+def test_sidewalk_ramp_skips_car_ramps():
+    import json
+    feat = lambda name, x: {"type": "Feature", "properties": {"Name": name, "Town_N": "中正區"},
+                            "geometry": {"type": "Point", "coordinates": [x, 2768790.87]}}
+    gj = {"type": "FeatureCollection", "features": [feat("無障礙斜坡道", 301238.2), feat("汽車斜坡道", 301262.4)]}
+    r = _adapter("taipei_sidewalk_ramp").parse(json.dumps(gj).encode())
+    assert len(r.records) == 1 and r.records[0].district == "中正區" and not r.issues
+
+
+def test_mrt_station_coords_from_exits(mrt_bytes):
+    exits = ("項次,出入口名稱,出入口編號,經度,緯度,是否為無障礙用\n"
+             "1,測試一站出口1,1,121.50,25.04,是\n1,測試一站出口2,2,121.52,25.06,否\n").encode("cp950")
+    coords = mrt.coords_from_exits(exits)
+    assert coords["測試一站"] == pytest.approx((25.05, 121.51))
+    r = mrt.parse(mrt_bytes, station_coords=coords)
+    assert "T01" in {x.source_record_id for x in r.records}  # 代碼對不到時用站名

@@ -76,7 +76,8 @@ export default function HomePage() {
         setOverview(o);
         if (!typesInitialized.current) {
           typesInitialized.current = true;
-          setTypes(o.by_type.filter((t) => t.count > 0).map((t) => t.key as FacilityType));
+          // 無障礙坡道近三萬筆（人行道斜坡），預設勾選會塞滿附近清單，要用時再勾
+          setTypes(o.by_type.filter((t) => t.count > 0 && t.key !== "accessible_ramp").map((t) => t.key as FacilityType));
         }
       })
       .catch((e) => e.name !== "AbortError" && setOverviewError(errorText(e)));

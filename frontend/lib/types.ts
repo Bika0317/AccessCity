@@ -4,7 +4,13 @@ export type FacilityType =
   | "drinking_fountain"
   | "mrt_station"
   | "accessible_elevator"
-  | "accessible_parking";
+  | "accessible_parking"
+  | "family_toilet"
+  | "accessible_ramp"
+  | "park_entrance"
+  | "market_accessible"
+  | "aed"
+  | "water_refill";
 
 export type FacilityStatus = "normal" | "abnormal" | "maintenance" | "suspended" | "unknown";
 

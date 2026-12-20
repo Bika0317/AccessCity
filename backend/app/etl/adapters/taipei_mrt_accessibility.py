@@ -1,11 +1,13 @@
-"""臺北捷運車站無障礙設施資料（data.taipei，CSV，UTF-8，英文欄位名）。
+"""臺北捷運車站無障礙設施資料（data.taipei，CSV，英文欄位名；2026-12 實際檔為 Big5/CP950）。
 
-此資料集「沒有座標欄位」，必須以車站代碼對應另一份車站座標檔
-（CSV 欄位：station_code,lat,lng,source）才能上地圖。沒有對應到座標的
-車站會被記成 issue 並略過，不會用猜的位置。
+此資料集「沒有座標欄位」。同步時另外下載「臺北捷運車站出入口座標」，
+以同站所有出口的平均位置當車站座標（coords_from_exits）；也可用 --station-coords
+提供 CSV（station_code,lat,lng,source）。對不到座標的車站記成 issue 並略過，不猜位置。
 """
 import csv
 import io
+import re
+import unicodedata
 from pathlib import Path
 
 from app.etl.common import (
@@ -34,6 +36,8 @@ SOURCE = {
     "data_format": "CSV",
     "license": "政府資料開放授權條款－第1版",
     "update_frequency": "不定期更新",
+    # 車站座標來源：臺北捷運車站出入口座標（項次,出入口名稱,出入口編號,經度,緯度,是否為無障礙用）
+    "coords_url": "https://data.taipei/api/frontstage/tpeod/dataset/resource.download?rid=307a7f61-e302-4108-a817-877ccbfca7c1",
 }
 
 REQUIRED = (
@@ -57,6 +61,28 @@ def load_station_coords(path: str | Path) -> dict[str, tuple[float, float]]:
     return coords
 
 
+def station_key(name: str) -> str:
+    """站名比對用：全半形、臺/台、官方檔錯字「幸褔」統一，結尾補「站」。"""
+    n = unicodedata.normalize("NFKC", name).strip().replace("臺", "台").replace("褔", "福")
+    return n if n.endswith("站") else n + "站"
+
+
+def coords_from_exits(content: bytes) -> dict[str, tuple[float, float]]:
+    """出入口名稱如「頂埔站出口1」「台北車站M1」：取第一個「站」之前當站名，同站出口座標取平均。"""
+    text, _ = decode_bytes(content)
+    points: dict[str, list[tuple[float, float]]] = {}
+    for row in read_csv_rows(text):
+        m = re.match(r"(.+?站)", clean_text(row.get("出入口名稱")) or "")
+        if not m:
+            continue
+        try:
+            lat, lng, _ = normalize_coordinates(row.get("緯度"), row.get("經度"))
+        except CoordinateError:
+            continue
+        points.setdefault(station_key(m.group(1)), []).append((lat, lng))
+    return {k: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for k, v in points.items()}
+
+
 def _tactile(value: object) -> bool | None:
     """導盲磚欄位多為數量，少數是路線文字。數量 > 0 或有文字 → 有；0 → 無；空白 → 資料不足。"""
     n = parse_int(value)
@@ -65,20 +91,17 @@ def _tactile(value: object) -> bool | None:
     return parse_presence(value) if clean_text(value) else None
 
 
-def _lookup(codes: str, coords: dict[str, tuple[float, float]]) -> tuple[float, float] | None:
-    # 轉乘站代碼可能是 "BR11/G16"
+def _lookup(codes: str, name: str, coords: dict[str, tuple[float, float]]) -> tuple[float, float] | None:
+    # 轉乘站代碼可能是 "BR11/G16"；代碼對不到再用站名
     for code in codes.replace("、", "/").split("/"):
         hit = coords.get(code.strip().upper())
         if hit:
             return hit
-    return None
+    return coords.get(station_key(name))
 
 
 def parse(content: bytes, station_coords: dict[str, tuple[float, float]] | None = None, **_: object) -> ParseResult:
-    try:
-        text, encoding = content.decode("utf-8-sig"), "utf-8-sig"  # 官方檔為 UTF-8，不做猜測
-    except UnicodeDecodeError as exc:
-        raise ValueError("捷運無障礙資料應為 UTF-8，檔案編碼不符") from exc
+    text, encoding = decode_bytes(content)
     rows = read_csv_rows(text)
     check_columns(rows, REQUIRED)
     coords = station_coords or {}
@@ -95,7 +118,7 @@ def parse(content: bytes, station_coords: dict[str, tuple[float, float]] | None 
         if not code or not name:
             issues.append(Issue(i, "missing_station", "缺少車站代碼或站名，略過"))
             continue
-        hit = _lookup(code, coords)
+        hit = _lookup(code, name, coords)
         if hit is None:
             issues.append(Issue(i, "missing_coordinates", f"{name}（{code}）：座標檔沒有這個車站，略過"))
             continue

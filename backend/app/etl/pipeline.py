@@ -7,6 +7,7 @@
 """
 import json
 import logging
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -99,7 +100,10 @@ def save_raw(key: str, content: bytes, suffix: str = ".csv") -> Path:
 
 
 def _record(source_key: str, rec: NormalizedFacility) -> Data:
-    return {
+    """空值與空物件不寫出（網站端補回預設值）：人行道斜坡道近三萬筆，檔案大小差一倍。"""
+    extra = {k: v for k, v in rec.extra.items() if v not in (None, "")}
+    rec = replace(rec, extra=extra)
+    full = {
         "source_key": source_key,
         "source_record_id": rec.source_record_id,
         "type": rec.type.value,
@@ -116,6 +120,7 @@ def _record(source_key: str, rec: NormalizedFacility) -> Data:
         "status": rec.status.value,
         "status_note": rec.status_note,
     }
+    return {k: v for k, v in full.items() if v is not None and v != {}}
 
 
 def merge(previous: list[Data], source_key: str, result: ParseResult, force: bool = False) -> tuple[list[Data], Data]:
@@ -171,6 +176,8 @@ def run_sync(
         if content is None:
             content = download(meta["resource_url"])
             entry["raw_file"] = save_raw(key, content).name
+        if station_coords is None and meta.get("coords_url"):
+            station_coords = ADAPTERS[key].coords_from_exits(download(meta["coords_url"]))
         result = ADAPTERS[key].parse(content, station_coords=station_coords)
         entry.update(
             detected_encoding=result.encoding,

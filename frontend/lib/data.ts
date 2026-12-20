@@ -16,7 +16,13 @@ export const TYPE_LABELS: Record<FacilityType, string> = {
   drinking_fountain: "公共飲水機",
   mrt_station: "捷運車站無障礙設施",
   accessible_elevator: "無障礙電梯",
-  accessible_parking: "無障礙停車位",
+  accessible_parking: "無障礙停車場",
+  family_toilet: "親子廁所",
+  accessible_ramp: "無障礙坡道",
+  park_entrance: "公園無障礙出入口",
+  market_accessible: "市場無障礙設施",
+  aed: "AED 心臟去顫器",
+  water_refill: "友善補水店家",
 };
 
 export const STATUS_LABELS: Record<FacilityStatus, string> = {
@@ -41,17 +47,17 @@ export interface Dataset {
     source_key: string;
     type: FacilityType;
     name: string;
-    address: string | null;
-    district: string | null;
+    address?: string | null;
+    district?: string | null;
     lat: number;
     lng: number;
-    opening_hours: string | null;
-    managing_unit: string | null;
-    phone: string | null;
-    accessibility: Record<string, boolean | null>;
-    extra: Record<string, unknown>;
-    status: FacilityStatus;
-    status_note: string | null;
+    opening_hours?: string | null;
+    managing_unit?: string | null;
+    phone?: string | null;
+    accessibility?: Record<string, boolean | null>;
+    extra?: Record<string, unknown>;
+    status?: FacilityStatus;
+    status_note?: string | null;
   }[];
 }
 
@@ -61,6 +67,18 @@ export interface SyncStatus {
 }
 
 export type Index = FacilityDetail[];
+
+const FACILITY_DEFAULTS = {
+  address: null,
+  district: null,
+  opening_hours: null,
+  managing_unit: null,
+  phone: null,
+  accessibility: {},
+  extra: {},
+  status: "unknown",
+  status_note: null,
+} satisfies Partial<Dataset["facilities"][number]>;
 
 export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
   const sources = new Map<string, SourceBrief>(
@@ -78,7 +96,9 @@ export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
       },
     ]),
   );
-  return ds.facilities.flatMap((f, i) => {
+  return ds.facilities.flatMap((raw, i) => {
+    // ETL 不寫出空值以縮小檔案，這裡補回
+    const f = { ...FACILITY_DEFAULTS, ...raw };
     const source = sources.get(f.source_key);
     if (!source) return []; // 來源已被移除的孤兒資料不顯示
     return [

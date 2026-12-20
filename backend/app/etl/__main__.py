@@ -2,7 +2,7 @@
 
   python -m app.etl sync --all
   python -m app.etl sync --source taipei_drinking_fountain
-  python -m app.etl sync --source taipei_mrt_accessibility --station-coords ../data/mrt_station_coords.csv
+  python -m app.etl sync --source taipei_mrt_accessibility   # 車站座標自動取自捷運出入口座標資料集
   python -m app.etl sync --source taipei_drinking_fountain --file 已下載的檔案.csv
   python -m app.etl load-fixtures        # 載入「測試資料」（地圖上會標示，非真實）
   python -m app.etl purge-fixtures       # 刪除所有測試資料
@@ -56,8 +56,8 @@ def main() -> int:
         coords = load_station_coords(args.station_coords) if args.station_coords else None
         keys = sorted(ADAPTERS) if args.all else [args.source]
         for key in keys:
-            if key == "taipei_mrt_accessibility" and coords is None:
-                print(f"[略過] {key}：需要 --station-coords（此資料集沒有座標）")
+            if key == "taipei_mrt_accessibility" and coords is None and args.file:
+                print(f"[略過] {key}：用 --file 時需要 --station-coords（此資料集沒有座標）")
                 ok = ok and args.all  # 指定單一來源卻被略過，回傳失敗
                 continue
             content = args.file.read_bytes() if args.file else None

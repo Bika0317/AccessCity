@@ -61,7 +61,7 @@ npm run dev
 ```bash
 python -m app.etl sync --all                                         # 同步所有來源
 python -m app.etl sync --source taipei_drinking_fountain --file x.csv   # 用已下載的檔案
-python -m app.etl sync --source taipei_mrt_accessibility --station-coords 車站座標.csv
+python -m app.etl sync --source taipei_mrt_accessibility   # 車站座標自動取自捷運出入口座標
 python -m app.etl sync --source ... --force   # 確認資料無誤時，略過「筆數驟降／大量移除」保護
 python -m app.etl load-fixtures               # 沒網路時載入標示清楚的測試資料
 python -m app.etl purge-fixtures              # 刪除測試資料（commit 前記得執行）
@@ -110,7 +110,7 @@ AccessCity/
 
 | P0 項目 | 狀態 |
 | --- | --- |
-| 真實 Open Data 串接 | 完成：臺北市公共飲水機 144 筆，問題 0 筆；每小時自動同步 |
+| 真實 Open Data 串接 | 完成：11 個臺北市資料集、約 3.5 萬筆（清單見 docs/data_sources.md）；每小時自動同步 |
 | 資料清理與統一格式 | 完成（編碼、臺／台、全形、行政區、座標反填、TWD97、去重、欄位改名偵測） |
 | 資料儲存 | 靜態 JSON + git 版本紀錄（不需資料庫） |
 | 設施查詢 | 完成：附近（距離排序）、類型篩選、詳細、地圖點位、來源、統計 |

@@ -7,6 +7,12 @@ export const TYPE_ORDER: FacilityType[] = [
   "accessible_elevator",
   "drinking_fountain",
   "accessible_parking",
+  "accessible_ramp",
+  "park_entrance",
+  "market_accessible",
+  "family_toilet",
+  "water_refill",
+  "aed",
 ];
 
 // 色彩只是輔助，畫面上一定同時有文字標籤（不只靠顏色辨識）
@@ -18,6 +24,12 @@ export const TYPE_COLORS: Record<FacilityType, string> = {
   accessible_elevator: "#a16207",
   drinking_fountain: "#be185d",
   accessible_parking: "#15803d",
+  family_toilet: "#c2410c",
+  accessible_ramp: "#57534e",
+  park_entrance: "#4d7c0f",
+  market_accessible: "#4338ca",
+  aed: "#b91c1c",
+  water_refill: "#0e7490",
 };
 
 export const TYPE_SHORT: Record<FacilityType, string> = {
@@ -27,6 +39,12 @@ export const TYPE_SHORT: Record<FacilityType, string> = {
   accessible_elevator: "梯",
   drinking_fountain: "水",
   accessible_parking: "停",
+  family_toilet: "親",
+  accessible_ramp: "坡",
+  park_entrance: "園",
+  market_accessible: "市",
+  aed: "心",
+  water_refill: "補",
 };
 
 export const STATUS_STYLE: Record<FacilityStatus, string> = {
@@ -69,6 +87,7 @@ export const ACCESSIBILITY_LABELS: Record<string, string> = {
   tactile_paving: "導盲磚",
   priority_seats_visually_impaired: "視障者優先座位",
   audio_announcement: "列車到站廣播",
+  stair_handrail: "無障礙樓梯扶手",
 };
 
 export const EXTRA_LABELS: Record<string, string> = {
@@ -84,6 +103,29 @@ export const EXTRA_LABELS: Record<string, string> = {
   doors_open_side: "開門方向",
   tactile_guide_paths: "導盲磚路線",
   sign_language_service: "1999 手語服務",
+  toilet_category: "公廁類別",
+  seat_count: "廁座數",
+  accessible_seats: "無障礙廁座數",
+  family_seats: "親子廁座數",
+  other_facilities: "其他設施",
+  care_bed: "照護床位置",
+  slop_sink: "污物盆位置",
+  toilet_grade: "公廁等級",
+  diaper_tables: "尿布臺",
+  child_seats: "兒童座椅",
+  award: "親子友善評鑑獲獎",
+  exit_number: "出入口",
+  disabled_car_spaces: "身障汽車格",
+  disabled_motorcycle_spaces: "身障機車格",
+  venue_category: "場所分類",
+  venue_type: "場所類型",
+  aed_placement: "AED 放置地點",
+  aed_description: "AED 地點描述",
+  sidewalk_width: "人行道寬度",
+  slope: "坡度",
+  facilities: "無障礙設施",
+  note: "備註",
+  intro: "店家簡介",
 };
 
 export function triState(v: boolean | null | undefined): string {
