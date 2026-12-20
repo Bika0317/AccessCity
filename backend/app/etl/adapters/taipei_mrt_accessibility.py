@@ -6,6 +6,7 @@
 """
 import csv
 import io
+import math
 import re
 import unicodedata
 from pathlib import Path
@@ -80,7 +81,8 @@ def coords_from_exits(content: bytes) -> dict[str, tuple[float, float]]:
         except CoordinateError:
             continue
         points.setdefault(station_key(m.group(1)), []).append((lat, lng))
-    return {k: (sum(p[0] for p in v) / len(v), sum(p[1] for p in v) / len(v)) for k, v in points.items()}
+    # fsum：各 Python 版本 sum() 的浮點誤差不同，會讓本機與 Actions 算出的座標差最後一位、產生多餘 commit
+    return {k: (math.fsum(p[0] for p in v) / len(v), math.fsum(p[1] for p in v) / len(v)) for k, v in points.items()}
 
 
 def _tactile(value: object) -> bool | None:
