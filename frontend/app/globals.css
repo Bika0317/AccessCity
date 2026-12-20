@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root {
+  color-scheme: light;
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+  font-size: 1.0625rem; /* 17px，比預設大一點，高齡者較好讀 */
+  line-height: 1.6;
+}
+
+/* 鍵盤使用者一定看得到焦點 */
+:focus-visible {
+  outline: 3px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+/* MapLibre 縮放按鈕放大到 44px，方便手指點擊 */
+.maplibregl-ctrl-group button {
+  width: 44px !important;
+  height: 44px !important;
+}

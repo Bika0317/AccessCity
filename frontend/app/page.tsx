@@ -1,0 +1,382 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import FacilityDetailPanel from "@/components/FacilityDetailPanel";
+import FacilityList from "@/components/FacilityList";
+import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
+import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatRadius } from "@/lib/format";
+import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
+
+const MapView = dynamic(() => import("@/components/MapView"), {
+  ssr: false,
+  loading: () => <div className="flex h-full items-center justify-center text-slate-700">地圖載入中…</div>,
+});
+
+const TAIPEI_MAIN_STATION: LatLng = { lat: 25.0478, lng: 121.517 };
+const RADIUS_OPTIONS = [300, 500, 1000, 2000, 5000];
+const OFFLINE_MESSAGE = "目前無法取得資料，請檢查網路後再試。";
+
+type LocState =
+  | { kind: "default" }
+  | { kind: "locating" }
+  | { kind: "gps" }
+  | { kind: "map" }
+  | { kind: "error"; message: string };
+
+function errorText(e: unknown): string {
+  return e instanceof ApiError && e.status ? e.message : OFFLINE_MESSAGE;
+}
+
+export default function HomePage() {
+  // ---- 資料概況 ----
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [overviewKey, setOverviewKey] = useState(0);
+  const typesInitialized = useRef(false);
+
+  // ---- 篩選與搜尋中心 ----
+  const [types, setTypes] = useState<FacilityType[]>([]);
+  const [radius, setRadius] = useState(1000);
+  const [center, setCenter] = useState<LatLng>(TAIPEI_MAIN_STATION);
+  const [userLocation, setUserLocation] = useState<LatLng | null>(null);
+  const [loc, setLoc] = useState<LocState>({ kind: "default" });
+  const [flyToKey, setFlyToKey] = useState(0);
+  const [pendingCenter, setPendingCenter] = useState<LatLng | null>(null);
+  const [filtersOpen, setFiltersOpen] = useState(true);
+
+  // ---- 結果 ----
+  const [items, setItems] = useState<FacilitySummary[]>([]);
+  const [geojson, setGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const [announce, setAnnounce] = useState("");
+
+  // ---- 選取的設施 ----
+  const [selected, setSelected] = useState<FacilityDetail | null>(null);
+  const [selectingId, setSelectingId] = useState<number | null>(null);
+  const [lastSelectedId, setLastSelectedId] = useState<number | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+  const [focusPoint, setFocusPoint] = useState<(LatLng & { key: number }) | null>(null);
+  const detailAbort = useRef<AbortController | null>(null);
+  const mainRef = useRef<HTMLElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+
+  // 手機上篩選預設收合，讓清單直接看得到
+  useEffect(() => {
+    if (window.matchMedia("(max-width: 767px)").matches) setFiltersOpen(false);
+  }, []);
+
+  useEffect(() => {
+    const ac = new AbortController();
+    setOverviewError(null);
+    fetchOverview(ac.signal)
+      .then((o) => {
+        setOverview(o);
+        if (!typesInitialized.current) {
+          typesInitialized.current = true;
+          setTypes(o.by_type.filter((t) => t.count > 0).map((t) => t.key as FacilityType));
+        }
+      })
+      .catch((e) => e.name !== "AbortError" && setOverviewError(errorText(e)));
+    return () => ac.abort();
+  }, [overviewKey]);
+
+  // 附近清單：依搜尋中心、半徑、類型
+  useEffect(() => {
+    if (!overview) return;
+    if (types.length === 0) {
+      setItems([]);
+      setLoading(false);
+      setError(null);
+      setAnnounce("未選擇任何設施類型");
+      return;
+    }
+    const ac = new AbortController();
+    setLoading(true);
+    setError(null);
+    fetchNearby(center, radius, types, ac.signal)
+      .then((near) => {
+        setItems(near.items);
+        setAnnounce(`找到 ${near.items.length} 筆設施`);
+      })
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        setError(errorText(e));
+        setAnnounce("查詢失敗");
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setLoading(false);
+      });
+    return () => ac.abort();
+  }, [overview, types, radius, center, reloadKey]);
+
+  // 地圖點位：只跟類型有關，移動地圖不重抓
+  useEffect(() => {
+    if (!overview) return;
+    const ac = new AbortController();
+    fetchGeojson(types, ac.signal)
+      .then(setGeojson)
+      .catch(() => {
+        /* 地圖點位失敗不影響清單；清單錯誤會另外顯示 */
+      });
+    return () => ac.abort();
+  }, [overview, types, reloadKey]);
+
+  const locate = useCallback(() => {
+    if (!("geolocation" in navigator)) {
+      setLoc({ kind: "error", message: "這個瀏覽器不支援定位，可以拖曳地圖後按「搜尋這個區域」。" });
+      return;
+    }
+    setLoc({ kind: "locating" });
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+        setUserLocation(p);
+        setCenter(p);
+        setPendingCenter(null);
+        setFlyToKey((k) => k + 1);
+        setLoc({ kind: "gps" });
+      },
+      (err) => {
+        const message =
+          err.code === err.PERMISSION_DENIED
+            ? "你沒有允許定位。可以拖曳地圖到要找的地方，再按「搜尋這個區域」。"
+            : "暫時無法取得位置，請稍後再試，或拖曳地圖選擇位置。";
+        setLoc({ kind: "error", message });
+      },
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+    );
+  }, []);
+
+  const select = useCallback(
+    (id: number) => {
+      detailAbort.current?.abort();
+      const ac = new AbortController();
+      detailAbort.current = ac;
+      setDetailError(null);
+      setSelectingId(id);
+      // 距離一律以搜尋中心計算，和清單一致
+      fetchFacility(id, center, ac.signal)
+        .then((d) => {
+          setSelected(d);
+          setLastSelectedId(d.id);
+          setFocusPoint({ lat: d.lat, lng: d.lng, key: Date.now() });
+          mainRef.current?.scrollTo({ top: 0 });
+        })
+        .catch((e) => e.name !== "AbortError" && setDetailError(errorText(e)))
+        .finally(() => {
+          if (!ac.signal.aborted) setSelectingId(null);
+        });
+    },
+    [center],
+  );
+
+  const backToList = useCallback(() => {
+    setSelected(null);
+    requestAnimationFrame(() => {
+      const btn = document.querySelector<HTMLButtonElement>(`[data-facility-id="${lastSelectedId}"]`);
+      (btn ?? listHeading.current)?.focus();
+    });
+  }, [lastSelectedId]);
+
+  const toggleType = (t: FacilityType) =>
+    setTypes((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
+
+  const countByType = useMemo(
+    () => Object.fromEntries((overview?.by_type ?? []).map((t) => [t.key, t.count])) as Record<string, number>,
+    [overview],
+  );
+  const labelByType = useMemo(
+    () => Object.fromEntries((overview?.by_type ?? []).map((t) => [t.key, t.label])) as Record<string, string>,
+    [overview],
+  );
+
+  const centerText =
+    loc.kind === "gps"
+      ? "以你的位置為搜尋中心"
+      : loc.kind === "map"
+        ? "以地圖上選的位置為搜尋中心"
+        : loc.kind === "locating"
+          ? "定位中…"
+          : "以臺北車站為搜尋中心（尚未定位）";
+  const hasUnknown = items.some((i) => i.status === "unknown");
+
+  return (
+    <div className="flex h-dvh flex-col">
+      <header className="flex flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 px-4 py-2">
+        <h1 className="text-lg font-bold">AccessCity 城市無礙通</h1>
+        {overview && (
+          <p className="text-sm text-slate-700">
+            共 {overview.total_active} 筆設施・資料更新 {formatDateTime(overview.last_data_update)}
+          </p>
+        )}
+      </header>
+
+      {overview?.has_test_data && (
+        <p role="note" className="border-b border-orange-300 bg-orange-50 px-4 py-1.5 text-sm text-orange-900">
+          目前資料庫含「測試資料」（清單中標示「測試資料」、地圖上為深橘色外框），不是真實設施。
+        </p>
+      )}
+
+      <p role="status" className="sr-only">
+        {announce}
+      </p>
+
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        {/* 手機：地圖在上；DOM 與桌機一樣清單在前，鍵盤與螢幕報讀先到清單 */}
+        <main
+          id="main"
+          ref={mainRef}
+          tabIndex={-1}
+          className="order-2 min-h-0 flex-1 overflow-y-auto border-slate-200 md:order-1 md:w-[400px] md:flex-none md:border-r"
+        >
+          {overviewError && !overview ? (
+            <div role="alert" className="m-4 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
+              <p>{overviewError}</p>
+              <button
+                type="button"
+                className="mt-2 min-h-11 rounded border border-red-700 px-3 font-semibold"
+                onClick={() => setOverviewKey((k) => k + 1)}
+              >
+                重新嘗試
+              </button>
+            </div>
+          ) : !overview ? (
+            <p className="px-4 py-3 text-slate-700">資料載入中…</p>
+          ) : selected ? (
+            <FacilityDetailPanel facility={selected} onBack={backToList} />
+          ) : (
+            <>
+              <div className="space-y-2 border-b border-slate-200 px-4 py-3">
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={locate}
+                    disabled={loc.kind === "locating"}
+                    className="min-h-11 rounded bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                  >
+                    {loc.kind === "locating" ? "定位中…" : "使用我的位置"}
+                  </button>
+                  {pendingCenter && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCenter(pendingCenter);
+                        setPendingCenter(null);
+                        setLoc({ kind: "map" });
+                      }}
+                      className="min-h-11 rounded border-2 border-blue-700 px-4 font-semibold text-blue-800 hover:bg-blue-50"
+                    >
+                      搜尋這個區域
+                    </button>
+                  )}
+                </div>
+                <p className="text-sm text-slate-700">{centerText}</p>
+                {loc.kind === "error" && (
+                  <p role="alert" className="text-sm text-red-900">
+                    {loc.message}
+                  </p>
+                )}
+
+                <details open={filtersOpen} onToggle={(e) => setFiltersOpen(e.currentTarget.open)}>
+                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+                    篩選：{types.length} 種設施・半徑 {formatRadius(radius)}
+                  </summary>
+                  <fieldset className="mt-1">
+                    <legend className="sr-only">設施類型</legend>
+                    {TYPE_ORDER.map((t) => {
+                      const n = countByType[t] ?? 0;
+                      return (
+                        <label key={t} className={`flex min-h-11 items-center gap-2 ${n === 0 ? "text-slate-600" : ""}`}>
+                          <input
+                            type="checkbox"
+                            className="h-5 w-5"
+                            checked={types.includes(t)}
+                            disabled={n === 0}
+                            onChange={() => toggleType(t)}
+                          />
+                          <span aria-hidden="true" className="h-3 w-3 rounded-full" style={{ backgroundColor: TYPE_COLORS[t] }} />
+                          {labelByType[t] ?? t}
+                          <span className="text-sm">{n === 0 ? "（尚未匯入資料）" : `（${n}）`}</span>
+                        </label>
+                      );
+                    })}
+                  </fieldset>
+                  <label className="mt-1 flex min-h-11 items-center gap-2">
+                    <span className="font-semibold">搜尋半徑</span>
+                    <select
+                      value={radius}
+                      onChange={(e) => setRadius(Number(e.target.value))}
+                      className="min-h-11 rounded border border-slate-500 px-2"
+                    >
+                      {RADIUS_OPTIONS.map((r) => (
+                        <option key={r} value={r}>
+                          {formatRadius(r)}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </details>
+              </div>
+
+              <section aria-labelledby="results-h">
+                <h2 id="results-h" ref={listHeading} tabIndex={-1} className="px-4 pt-3 font-semibold">
+                  {loading ? "搜尋中…" : `搜尋中心 ${formatRadius(radius)} 內共 ${items.length} 筆設施`}
+                </h2>
+                {hasUnknown && !loading && (
+                  <p className="px-4 text-sm text-slate-700">「狀態未知」表示目前沒有即時狀態資料，請以現場為準。</p>
+                )}
+                {error && (
+                  <div role="alert" className="mx-4 my-2 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
+                    <p>{error}</p>
+                    <button
+                      type="button"
+                      className="mt-2 min-h-11 rounded border border-red-700 px-3 font-semibold"
+                      onClick={() => setReloadKey((k) => k + 1)}
+                    >
+                      重新嘗試
+                    </button>
+                  </div>
+                )}
+                {!loading && !error && items.length === 0 && (
+                  <p className="px-4 py-2 text-slate-700">
+                    {types.length === 0
+                      ? "請至少選一種設施類型。"
+                      : `${formatRadius(radius)}內沒有找到設施，可以把搜尋半徑調大，或移動地圖後按「搜尋這個區域」。`}
+                  </p>
+                )}
+                <FacilityList items={items} selectedId={lastSelectedId} onSelect={select} />
+              </section>
+            </>
+          )}
+
+          {selectingId !== null && (
+            <p className="px-4 py-2 text-slate-700" aria-busy="true">
+              設施資料載入中…
+            </p>
+          )}
+          {detailError && (
+            <p role="alert" className="mx-4 my-2 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
+              {detailError}
+            </p>
+          )}
+        </main>
+
+        <section aria-label="設施地圖（可拖曳選擇搜尋位置；鍵盤使用者請用設施清單）" className="order-1 h-[35dvh] shrink-0 md:order-2 md:h-auto md:flex-1">
+          <MapView
+            data={geojson}
+            center={center}
+            userLocation={userLocation}
+            selectedId={selected?.id ?? null}
+            flyToKey={flyToKey}
+            focusPoint={focusPoint}
+            onSelect={select}
+            onCenterChange={setPendingCenter}
+          />
+        </section>
+      </div>
+    </div>
+  );
+}

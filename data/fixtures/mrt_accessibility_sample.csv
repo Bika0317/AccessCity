@@ -1,0 +1,5 @@
+﻿Line,Station_Number,Station_Name,Station_Form,PAO,Elevator_and_Wheelchair_Ramps,Ticket_Gates_for_the_Disabled,Toilet_Facilities_for_Disabled,Reserved_Spaces_for_Wheelchairs,Doors_Open_Side,Elevator,Anti_slip_Strips,Train_Destination_Announcements,Public_Address_System,Priority_Seats_for_Visually_Impaired_Passengers,Tactile_Guide_Paths_quantity,Passenger_Information_Display_Systems_count,door_indicator_light_count,Train_Passenger_Information_Systems_quantity,1999_Sign_Language_Service_quantity
+測試線,T01,測試一,高架,大廳層,1號出口,1號出口旁,大廳層付費區內,第1、6車,右側,有,有,有,有,有,0,1,1,1,0
+測試線/測試二線,T02/U05,測試二,地下,大廳層,"2號出口、3號出口",2號出口旁,,第1車,左側,有,有,有,有,無,0,1,1,1,1
+測試線,T03,測試三,地下,大廳層,,,,,左側,無,,有,有,,0,0,0,0,0
+測試線,T99,測試沒有座標,地下,,,,,,,有,有,有,有,有,0,1,1,1,0

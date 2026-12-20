@@ -1,0 +1,74 @@
+export type FacilityType =
+  | "public_toilet"
+  | "accessible_toilet"
+  | "drinking_fountain"
+  | "mrt_station"
+  | "accessible_elevator"
+  | "accessible_parking";
+
+export type FacilityStatus = "normal" | "abnormal" | "maintenance" | "suspended" | "unknown";
+
+export interface FacilitySummary {
+  id: number;
+  type: FacilityType;
+  type_label: string;
+  name: string;
+  address: string | null;
+  district: string | null;
+  lat: number;
+  lng: number;
+  status: FacilityStatus;
+  status_label: string;
+  distance_m: number | null;
+  is_test_data: boolean;
+}
+
+export interface SourceBrief {
+  id: number;
+  key: string;
+  name: string;
+  publisher: string;
+  dataset_url: string;
+  license: string;
+  is_test_data: boolean;
+  last_success_at: string | null;
+}
+
+export interface FacilityDetail extends FacilitySummary {
+  opening_hours: string | null;
+  managing_unit: string | null;
+  phone: string | null;
+  accessibility: Record<string, boolean | null>;
+  extra: Record<string, unknown>;
+  status_note: string | null;
+  status_checked_at: string | null;
+  is_active: boolean;
+  last_seen_at: string;
+  source: SourceBrief;
+}
+
+export interface NearbyResult {
+  center: { lat: number; lng: number };
+  radius_m: number;
+  count: number;
+  items: FacilitySummary[];
+}
+
+export interface CountItem {
+  key: string;
+  label: string;
+  count: number;
+}
+
+export interface Overview {
+  total_active: number;
+  by_type: CountItem[];
+  by_status: CountItem[];
+  has_test_data: boolean;
+  last_data_update: string | null;
+}
+
+export interface LatLng {
+  lat: number;
+  lng: number;
+}
