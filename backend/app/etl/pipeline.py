@@ -61,10 +61,10 @@ def save(data: Data, status: Data, out_dir: Path = OUT_DIR) -> None:
     rows = ",\n".join(json.dumps(f, ensure_ascii=False, sort_keys=True) for f in data["facilities"])
     sources = json.dumps(data["sources"], ensure_ascii=False, sort_keys=True, indent=1)
     (out_dir / "facilities.json").write_text(
-        f'{{"sources": {sources},\n"facilities": [\n{rows}\n]}}\n', encoding="utf-8"
+        f'{{"sources": {sources},\n"facilities": [\n{rows}\n]}}\n', encoding="utf-8", newline="\n"
     )
     (out_dir / "status.json").write_text(
-        json.dumps(status, ensure_ascii=False, sort_keys=True, indent=1) + "\n", encoding="utf-8"
+        json.dumps(status, ensure_ascii=False, sort_keys=True, indent=1) + "\n", encoding="utf-8", newline="\n"
     )
 
 

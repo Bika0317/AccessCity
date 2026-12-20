@@ -66,6 +66,7 @@ def test_save_and_load_roundtrip_is_stable(tmp_path, store, fountain_bytes):
     save(data, status, tmp_path)
     first = (tmp_path / "facilities.json").read_text(encoding="utf-8")
     json.loads(first)  # 手寫的外層格式仍是合法 JSON
+    assert b"\r" not in (tmp_path / "facilities.json").read_bytes()  # Windows 與 GitHub 產出要逐字相同
     data2, status2 = load(tmp_path)
     run_sync(data2, status2, KEY, content=fountain_bytes, as_fixture=True)
     save(data2, status2, tmp_path)
