@@ -14,7 +14,7 @@
 
 - 用 Python 的 `http.server` 在本機模擬 GitHub Pages 時，Windows 會把 `.mjs` 當成純文字回傳，而且 Playwright 兩個 worker 同時跑偶爾會卡在「資料載入中」；單一 worker 或改用 `next dev` 都穩定通過。
 - 已修正：MapLibre 打包後自行推算的 worker 網址不存在，地圖會空白（原 Docker 版也有這個問題）。現在由 `setWorkerUrl` 指定正確網址。
-- `.github/workflows/pages.yml` 尚未在 GitHub 上實際執行過。
+- 部署流程已在 GitHub 上實際執行成功；正式網站 https://bika0317.github.io/AccessCity/ 地圖、點位、清單正常，主控台無錯誤。
 
 ## 測試涵蓋的資料邊界情況
 
