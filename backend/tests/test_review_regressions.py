@@ -3,7 +3,6 @@ from app.etl.adapters import taipei_drinking_fountain as fountain
 from app.etl.adapters import taipei_mrt_accessibility as mrt
 from app.etl.common import parse_presence, parse_tristate
 from app.etl.pipeline import run_sync
-from app.models import DataSyncLog, SyncStatus
 
 HEADER = "行政區,場所名稱,場所地址,管理單位,連絡電話,場所開放時間,飲水台數,設置地點,緯度,經度"
 
@@ -12,14 +11,14 @@ def _csv(*rows: str) -> bytes:
     return "\n".join((HEADER, *rows)).encode("cp950")
 
 
-def test_weird_district_and_long_values_do_not_abort(db):
+def test_weird_district_and_long_values_do_not_abort(store):
     long_unit = "單位" * 200
     content = _csv(
         f"不存在的行政區名稱很長很長很長很長很長很長,測試站,臺北市中正區某路,{long_unit},,,1,,25.04,121.51",
         "中正區,測試站二,臺北市中正區某路2號,,,,1,,25.05,121.52",
     )
-    s = run_sync(db, "taipei_drinking_fountain", content=content, as_fixture=True)
-    assert s.status == SyncStatus.success, s.error
+    s = run_sync(*store, "taipei_drinking_fountain", content=content, as_fixture=True)
+    assert s["status"] == "success", s["error"]
     rec = fountain.parse(content).records[0]
     assert rec.district == "中正區"  # 怪值改用地址判斷
     assert len(rec.managing_unit) == 200
@@ -43,22 +42,21 @@ def test_column_shift_is_reported():
     assert not r.records and r.issues[0].code == "column_shift"
 
 
-def test_failed_sync_keeps_diagnostics(db):
+def test_failed_sync_keeps_diagnostics(store):
     content = _csv("中正區,測試,臺北市中正區,,,,1,,0,0")
-    s = run_sync(db, "taipei_drinking_fountain", content=content, as_fixture=True)
-    s = db.get(DataSyncLog, s.id)
-    assert s.status == SyncStatus.failed
-    assert s.rows_read == 1 and s.issues and s.issues[0]["code"] == "invalid_coordinates"
+    s = run_sync(*store, "taipei_drinking_fountain", content=content, as_fixture=True)
+    assert s["status"] == "failed"
+    assert s["rows_read"] == 1 and s["issues"] and s["issues"][0]["code"] == "invalid_coordinates"
 
 
-def test_mass_id_churn_is_aborted_unless_forced(db, fountain_bytes):
-    run_sync(db, "taipei_drinking_fountain", content=fountain_bytes, as_fixture=True)
+def test_mass_id_churn_is_aborted_unless_forced(store, fountain_bytes):
+    run_sync(*store, "taipei_drinking_fountain", content=fountain_bytes, as_fixture=True)
     moved = fountain_bytes.decode("cp950").replace("25.0478", "25.0479").replace("25.0300", "25.0301")
     moved = moved.replace("121.5670,25.0330", "121.5671,25.0331").replace("25.0010", "25.0011").replace("2773500", "2773510")
-    s = run_sync(db, "taipei_drinking_fountain", content=moved.encode("cp950"), as_fixture=True)
-    assert s.status == SyncStatus.failed and "--force" in s.error
-    s = run_sync(db, "taipei_drinking_fountain", content=moved.encode("cp950"), as_fixture=True, force=True)
-    assert s.status == SyncStatus.success
+    s = run_sync(*store, "taipei_drinking_fountain", content=moved.encode("cp950"), as_fixture=True)
+    assert s["status"] == "failed" and "--force" in s["error"]
+    s = run_sync(*store, "taipei_drinking_fountain", content=moved.encode("cp950"), as_fixture=True, force=True)
+    assert s["status"] == "success"
 
 
 def test_tristate_and_presence_handle_real_world_text():
@@ -82,17 +80,3 @@ def test_transfer_station_code_order_does_not_matter(station_coords):
     ids = {r.source_record_id for r in mrt.parse(text.encode("utf-8"), station_coords=station_coords).records}
     assert "T02/U05" in ids
 
-
-def test_api_input_hardening(client):
-    assert client.get("/api/facilities/99999999999").status_code == 422
-    assert client.get("/api/facilities", params={"offset": 10**12}).status_code == 422
-    assert client.get("/api/facilities", params={"q": "%"}).json()["total"] == 0
-    assert client.get("/api/facilities", params={"q": "_"}).json()["total"] == 0
-    assert client.get("/api/facilities", params={"district": "大安"}).json()["total"] == 1
-    assert client.get("/api/facilities/1", params={"lat": 25.04}).status_code == 422
-    assert client.post("/api/ai/chat", json={"message": ""}).status_code == 422
-
-
-def test_search_finds_both_tai_spellings(client):
-    assert client.get("/api/facilities", params={"q": "臺北市大安"}).json()["total"] == 1
-    assert client.get("/api/facilities", params={"q": "台北市大安"}).json()["total"] == 1

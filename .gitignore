@@ -15,12 +15,16 @@ node_modules/
 out/
 *.tsbuildinfo
 next-env.d.ts
+test-results/
+playwright-report/
 
 # data downloads (raw files are re-fetchable; keep the folder)
 data/raw/*
 !data/raw/.gitkeep
 data/processed/*
 !data/processed/.gitkeep
+# 每次同步都會變，跟著網站部署即可，不進 git
+frontend/public/data/status.json
 
 # os
 .DS_Store

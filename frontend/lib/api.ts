@@ -1,6 +1,9 @@
-import type { FacilityDetail, FacilityType, LatLng, NearbyResult, Overview } from "./types";
+// 資料來源是網站內的靜態 JSON（GitHub Actions 每小時更新），沒有後端伺服器。
+// 對外函式維持原本的樣子，畫面元件不用改。
+import { buildIndex, detail, geojson, nearby, overview, type Dataset, type Index, type SyncStatus } from "./data";
+import type { FacilityType, LatLng } from "./types";
 
-const BASE = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+const BASE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/data`;
 
 export class ApiError extends Error {
   constructor(message: string, public status?: number) {
@@ -8,54 +11,49 @@ export class ApiError extends Error {
   }
 }
 
-async function get<T>(path: string, params?: URLSearchParams, signal?: AbortSignal): Promise<T> {
-  const url = `${BASE}${path}${params && params.toString() ? `?${params}` : ""}`;
+async function getJson<T>(name: string): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(url, { signal, headers: { Accept: "application/json" } });
-  } catch (e) {
-    if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError("無法連線到後端服務，請確認後端已啟動。");
+    // no-cache：每次都向伺服器確認有沒有新版，拿到的才會是最近一次同步的資料
+    res = await fetch(`${BASE}/${name}`, { cache: "no-cache" });
+  } catch {
+    throw new ApiError("無法取得設施資料，請檢查網路後再試。");
   }
-  if (!res.ok) {
-    let detail = `伺服器回應錯誤（${res.status}）`;
-    try {
-      const body = await res.json();
-      if (typeof body?.detail === "string") detail = body.detail;
-    } catch {
-      /* 保留預設訊息 */
-    }
-    throw new ApiError(detail, res.status);
-  }
+  if (!res.ok) throw new ApiError(`設施資料讀取失敗（${res.status}）`, res.status);
   return res.json() as Promise<T>;
 }
 
+let indexPromise: Promise<Index> | null = null;
+
+function loadIndex(): Promise<Index> {
+  indexPromise ??= Promise.all([
+    getJson<Dataset>("facilities.json"),
+    getJson<SyncStatus>("status.json").catch(() => null), // 只少了同步時間，不影響查詢
+  ]).then(([ds, st]) => buildIndex(ds, st));
+  indexPromise.catch(() => (indexPromise = null)); // 失敗時允許「重試」重新下載
+  return indexPromise;
+}
+
+async function query<T>(fn: (index: Index) => T, signal?: AbortSignal): Promise<T> {
+  const index = await loadIndex();
+  signal?.throwIfAborted();
+  return fn(index);
+}
+
 export function fetchOverview(signal?: AbortSignal) {
-  return get<Overview>("/api/analytics/overview", undefined, signal);
+  return query(overview, signal);
 }
 
 export function fetchNearby(center: LatLng, radiusM: number, types: FacilityType[], signal?: AbortSignal) {
-  const p = new URLSearchParams({
-    lat: center.lat.toFixed(6),
-    lng: center.lng.toFixed(6),
-    radius_m: String(radiusM),
-    limit: "100",
-  });
-  types.forEach((t) => p.append("type", t));
-  return get<NearbyResult>("/api/facilities/nearby", p, signal);
+  return query((index) => nearby(index, center, radiusM, types), signal);
 }
 
 export function fetchGeojson(types: FacilityType[], signal?: AbortSignal) {
-  const p = new URLSearchParams();
-  types.forEach((t) => p.append("type", t));
-  return get<GeoJSON.FeatureCollection>("/api/facilities/geojson", p, signal);
+  return query((index) => geojson(index, types), signal);
 }
 
-export function fetchFacility(id: number, from: LatLng | null, signal?: AbortSignal) {
-  const p = new URLSearchParams();
-  if (from) {
-    p.set("lat", from.lat.toFixed(6));
-    p.set("lng", from.lng.toFixed(6));
-  }
-  return get<FacilityDetail>(`/api/facilities/${id}`, p, signal);
+export async function fetchFacility(id: number, from: LatLng | null, signal?: AbortSignal) {
+  const f = await query((index) => detail(index, id, from), signal);
+  if (!f) throw new ApiError("找不到這個設施，資料可能剛更新過，請重新整理。", 404);
+  return f;
 }

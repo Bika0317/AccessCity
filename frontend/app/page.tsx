@@ -216,7 +216,7 @@ export default function HomePage() {
 
       {overview?.has_test_data && (
         <p role="note" className="border-b border-orange-300 bg-orange-50 px-4 py-1.5 text-sm text-orange-900">
-          目前資料庫含「測試資料」（清單中標示「測試資料」、地圖上為深橘色外框），不是真實設施。
+          目前資料含「測試資料」（清單中標示「測試資料」、地圖上為深橘色外框），不是真實設施。
         </p>
       )}
 

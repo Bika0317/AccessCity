@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 
-// 這組測試假設資料庫已載入測試資料（python -m app.etl load-fixtures）
+// 先跑過同步（public/data/ 有資料），再啟動網站（npm run dev，或部署後設定 E2E_BASE_URL）
 test("清單顯示附近設施，點選後可看詳細並回到原位置", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const heading = page.getByRole("heading", { name: /共 \d+ 筆設施/ });
   await expect(heading).toBeVisible();
   const first = page.locator("[data-facility-id]").first();
@@ -16,7 +16,7 @@ test("清單顯示附近設施，點選後可看詳細並回到原位置", async
 });
 
 test("全部取消勾選時顯示提示，而不是一直顯示搜尋中", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   const details = page.locator("details");
   if ((await details.getAttribute("open")) === null) await page.locator("summary").click();
   for (const box of await page.getByRole("checkbox").all()) {
@@ -26,7 +26,7 @@ test("全部取消勾選時顯示提示，而不是一直顯示搜尋中", async
 });
 
 test("可以只用鍵盤操作清單", async ({ page }) => {
-  await page.goto("/");
+  await page.goto("./");
   await expect(page.locator("[data-facility-id]").first()).toBeVisible();
   await page.keyboard.press("Tab"); // 跳到設施清單
   await page.keyboard.press("Enter");

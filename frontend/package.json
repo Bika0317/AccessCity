@@ -5,8 +5,8 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
     "typecheck": "tsc --noEmit",
+    "test": "node --test lib/data.test.ts",
     "test:e2e": "playwright test"
   },
   "dependencies": {

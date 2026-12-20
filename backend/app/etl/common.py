@@ -127,7 +127,7 @@ def normalize_district(value: str | None, address: str | None = None) -> str | N
         for d in TAIPEI_DISTRICTS:
             if d in address:
                 return d
-    # 不在臺北市 12 區清單內就當成未知，避免怪值寫進資料庫
+    # 不在臺北市 12 區清單內就當成未知，避免怪值寫進資料
     return None
 
 
@@ -219,7 +219,7 @@ def normalize_coordinates(a: Any, b: Any, *, strict_taipei: bool = False) -> tup
 
 
 def fit(value: str | None, max_len: int) -> str | None:
-    """超過資料庫欄位長度就截斷，避免單列壞資料讓整批同步失敗。"""
+    """超過欄位長度上限就截斷，避免單列壞資料讓整批同步失敗。"""
     if value is None or len(value) <= max_len:
         return value
     return value[: max_len - 1] + "…"

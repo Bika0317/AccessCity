@@ -1,6 +1,6 @@
 import { defineConfig } from "@playwright/test";
 
-// 先啟動後端（並 load-fixtures）與前端，再執行：npm run test:e2e
+// 先同步資料並啟動網站（npm run dev），再執行：npm run test:e2e；測正式網站設 E2E_BASE_URL
 export default defineConfig({
   testDir: "./e2e",
   use: { baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000", locale: "zh-TW" },
