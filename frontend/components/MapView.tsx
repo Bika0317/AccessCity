@@ -8,6 +8,10 @@ import type { LatLng } from "@/lib/types";
 
 const STYLE_URL = process.env.NEXT_PUBLIC_MAP_STYLE_URL ?? "https://tiles.openfreemap.org/styles/liberty";
 
+// MapLibre 預設從自己的 chunk 位置推算 worker 網址，打包後會指到不存在的檔案（地圖空白）。
+// 改用 new URL 讓建置工具把 worker 當靜態資源輸出，網址自動含 basePath 與雜湊。
+maplibregl.setWorkerUrl(new URL("../node_modules/maplibre-gl/dist/maplibre-gl-worker.mjs", import.meta.url).href);
+
 // 底圖載不到時仍要能顯示設施點，用純色背景代替
 const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
