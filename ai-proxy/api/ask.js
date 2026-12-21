@@ -31,21 +31,23 @@ ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 
 const ORIGIN = process.env.ALLOWED_ORIGIN ?? "https://bika0317.github.io";
 
+const CORS = {
+  "Access-Control-Allow-Origin": ORIGIN,
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type",
+  Vary: "Origin",
+};
+
 function json(body, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Access-Control-Allow-Origin": ORIGIN,
-      "Access-Control-Allow-Methods": "POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type",
-      Vary: "Origin",
-    },
+    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
   });
 }
 
+// 瀏覽器送 JSON 前的預檢；204 不能帶內容
 export function OPTIONS() {
-  return json(null, 204);
+  return new Response(null, { status: 204, headers: CORS });
 }
 
 export async function POST(request) {
