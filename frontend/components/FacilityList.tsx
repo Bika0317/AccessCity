@@ -9,7 +9,7 @@ interface Props {
 
 export default function FacilityList({ items, selectedId, onSelect }: Props) {
   return (
-    <ol className="divide-y divide-slate-200" aria-label="附近設施，依距離由近到遠">
+    <ol className="divide-y divide-line" aria-label="附近設施，依距離由近到遠">
       {items.map((f) => (
         <li key={f.id}>
           <button
@@ -17,8 +17,8 @@ export default function FacilityList({ items, selectedId, onSelect }: Props) {
             data-facility-id={f.id}
             onClick={() => onSelect(f.id)}
             aria-current={selectedId === f.id ? "true" : undefined}
-            className={`flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left hover:bg-slate-50 ${
-              selectedId === f.id ? "bg-blue-50 shadow-[inset_4px_0_0_#1d4ed8]" : ""
+            className={`flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left hover:bg-mist ${
+              selectedId === f.id ? "bg-mist shadow-[inset_4px_0_0_#1c2430]" : ""
             }`}
           >
             <span
@@ -28,7 +28,7 @@ export default function FacilityList({ items, selectedId, onSelect }: Props) {
             />
             <span className="min-w-0 flex-1">
               <span className="block font-semibold leading-snug">{f.name}</span>
-              <span className="block text-sm text-slate-700">
+              <span className="block text-sm text-ink-soft">
                 {f.type_label}
                 {f.district ? `・${f.district}` : ""}
               </span>
@@ -41,7 +41,7 @@ export default function FacilityList({ items, selectedId, onSelect }: Props) {
                 )}
               </span>
             </span>
-            <span className="shrink-0 text-sm font-medium tabular-nums text-slate-800">
+            <span className="shrink-0 text-sm font-medium tabular-nums text-ink">
               {formatDistance(f.distance_m)}
             </span>
           </button>

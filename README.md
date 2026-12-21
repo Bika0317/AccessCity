@@ -40,6 +40,24 @@ data.taipei CSV ──► Python ETL（解碼／正規化／座標轉換／去�
 
 > GitHub 會在公開 repo **60 天沒有任何 commit** 後暫停排程，屆時到 Actions 頁面按一下啟用即可。
 
+## 首頁問句與 Groq
+
+首頁問「今天想要找什麼設施？」，使用者打一句話後：
+
+1. 有設定 Groq 中繼站：由 Groq 從本站的設施類型中挑出 1～3 種，並回一句話。
+2. 沒有設定或呼叫失敗：用關鍵字比對（例如「尿布」→ 親子廁所、「昏倒」→ AED）。
+
+不論哪一種，設施與距離都由本站資料計算，模型不會產生地點。
+
+GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一個小服務 `ai-proxy/`（Vercel Function）：
+
+1. 到 console.groq.com 建立 API 金鑰，並設定用量上限。
+2. 在 Vercel 匯入這個 repo，Root Directory 設為 `ai-proxy`，環境變數加上 `GROQ_API_KEY`（選填 `GROQ_MODEL`、`ALLOWED_ORIGIN`）。
+3. 部署完成後，到 GitHub repo 的 Settings → Secrets and variables → Actions → Variables，新增 `AI_ENDPOINT`，值為 `https://<你的專案>.vercel.app/api/ask`。
+4. 重新執行「同步資料並部署網站」workflow。
+
+中繼站只接受 `ALLOWED_ORIGIN`（預設 `https://bika0317.github.io`）來的瀏覽器呼叫，每句最多 300 字。
+
 ## 本機開發
 
 ```bash

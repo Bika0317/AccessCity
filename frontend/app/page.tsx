@@ -4,13 +4,15 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FacilityDetailPanel from "@/components/FacilityDetailPanel";
 import FacilityList from "@/components/FacilityList";
+import HomeSearch from "@/components/HomeSearch";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatRadius } from "@/lib/format";
+import { understand } from "@/lib/intent";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
   ssr: false,
-  loading: () => <div className="flex h-full items-center justify-center text-slate-700">地圖載入中…</div>,
+  loading: () => <div className="flex h-full items-center justify-center text-ink-soft">地圖載入中…</div>,
 });
 
 const TAIPEI_MAIN_STATION: LatLng = { lat: 25.0478, lng: 121.517 };
@@ -34,6 +36,11 @@ export default function HomePage() {
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [overviewKey, setOverviewKey] = useState(0);
   const typesInitialized = useRef(false);
+
+  // ---- 首頁問句 ----
+  const [started, setStarted] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [reply, setReply] = useState<string | null>(null);
 
   // ---- 篩選與搜尋中心 ----
   const [types, setTypes] = useState<FacilityType[]>([]);
@@ -194,6 +201,52 @@ export default function HomePage() {
     [overview],
   );
 
+  const categories = useMemo(
+    () =>
+      (overview?.by_type ?? [])
+        .filter((t) => t.count > 0)
+        .sort((a, b) => TYPE_ORDER.indexOf(a.key as FacilityType) - TYPE_ORDER.indexOf(b.key as FacilityType)),
+    [overview],
+  );
+
+  const pick = (t: FacilityType) => {
+    setTypes([t]);
+    setReply(null);
+    setSelected(null);
+    setFiltersOpen(false);
+    setStarted(true);
+  };
+
+  const ask = (text: string) => {
+    setAsking(true);
+    understand(text, categories.map((c) => c.key as FacilityType), labelByType)
+      .then((r) => {
+        setReply(r.reply);
+        if (r.types.length) {
+          setTypes(r.types);
+          setSelected(null);
+          setFiltersOpen(false);
+          setStarted(true);
+        }
+      })
+      .finally(() => setAsking(false));
+  };
+
+  if (!started && !overviewError) {
+    return overview ? (
+      <HomeSearch
+        categories={categories}
+        lastUpdate={overview.last_data_update}
+        busy={asking}
+        message={reply}
+        onSubmit={ask}
+        onPick={pick}
+      />
+    ) : (
+      <p className="surface-gradient flex h-dvh items-center justify-center text-ink-soft">資料載入中…</p>
+    );
+  }
+
   const centerText =
     loc.kind === "gps"
       ? "以你的位置為搜尋中心"
@@ -205,14 +258,20 @@ export default function HomePage() {
   const hasUnknown = items.some((i) => i.status === "unknown");
 
   return (
-    <div className="flex h-dvh flex-col">
-      <header className="flex flex-wrap items-center justify-between gap-x-4 border-b border-slate-200 px-4 py-2">
-        <h1 className="text-lg font-bold">AccessCity 城市無礙通</h1>
+    <div className="flex h-dvh flex-col bg-mist">
+      <header className="surface-gradient flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-2 md:px-6">
+        <button type="button" onClick={() => setStarted(false)} className="min-h-11 text-left text-lg font-bold">
+          AccessCity 城市無礙通
+          <span className="sr-only">（回首頁）</span>
+        </button>
         {overview && (
-          <p className="text-sm text-slate-700">
-            共 {overview.total_active} 筆設施・資料更新 {formatDateTime(overview.last_data_update)}
+          <p className="hidden text-sm text-ink-soft md:block">
+            共 {overview.total_active.toLocaleString()} 筆設施・資料更新 {formatDateTime(overview.last_data_update)}
           </p>
         )}
+        <button type="button" onClick={() => setStarted(false)} className="btn-quiet min-h-10 text-sm md:hidden">
+          重新提問
+        </button>
       </header>
 
       {overview?.has_test_data && (
@@ -231,7 +290,7 @@ export default function HomePage() {
           id="main"
           ref={mainRef}
           tabIndex={-1}
-          className="order-2 min-h-0 flex-1 overflow-y-auto border-slate-200 md:order-1 md:w-[400px] md:flex-none md:border-r"
+          className="order-2 min-h-0 flex-1 overflow-y-auto bg-white md:order-1 md:m-4 md:mr-0 md:w-[420px] md:flex-none md:rounded-2xl md:border md:border-line md:shadow-sm"
         >
           {overviewError && !overview ? (
             <div role="alert" className="m-4 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
@@ -245,18 +304,21 @@ export default function HomePage() {
               </button>
             </div>
           ) : !overview ? (
-            <p className="px-4 py-3 text-slate-700">資料載入中…</p>
+            <p className="px-4 py-3 text-ink-soft">資料載入中…</p>
           ) : selected ? (
             <FacilityDetailPanel facility={selected} onBack={backToList} />
           ) : (
             <>
-              <div className="space-y-2 border-b border-slate-200 px-4 py-3">
+              {reply && (
+                <p className="mx-4 mt-3 rounded-xl border border-line bg-mist px-4 py-3 text-ink">{reply}</p>
+              )}
+              <div className="space-y-2 border-b border-line px-4 py-3">
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
                     onClick={locate}
                     disabled={loc.kind === "locating"}
-                    className="min-h-11 rounded bg-blue-700 px-4 font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                    className="btn-primary"
                   >
                     {loc.kind === "locating" ? "定位中…" : "使用我的位置"}
                   </button>
@@ -268,13 +330,13 @@ export default function HomePage() {
                         setPendingCenter(null);
                         setLoc({ kind: "map" });
                       }}
-                      className="min-h-11 rounded border-2 border-blue-700 px-4 font-semibold text-blue-800 hover:bg-blue-50"
+                      className="btn-quiet"
                     >
                       搜尋這個區域
                     </button>
                   )}
                 </div>
-                <p className="text-sm text-slate-700">{centerText}</p>
+                <p className="text-sm text-ink-soft">{centerText}</p>
                 {loc.kind === "error" && (
                   <p role="alert" className="text-sm text-red-900">
                     {loc.message}
@@ -290,7 +352,7 @@ export default function HomePage() {
                     {TYPE_ORDER.map((t) => {
                       const n = countByType[t] ?? 0;
                       return (
-                        <label key={t} className={`flex min-h-11 items-center gap-2 ${n === 0 ? "text-slate-600" : ""}`}>
+                        <label key={t} className={`flex min-h-11 items-center gap-2 ${n === 0 ? "text-ink-soft/70" : ""}`}>
                           <input
                             type="checkbox"
                             className="h-5 w-5"
@@ -310,7 +372,7 @@ export default function HomePage() {
                     <select
                       value={radius}
                       onChange={(e) => setRadius(Number(e.target.value))}
-                      className="min-h-11 rounded border border-slate-500 px-2"
+                      className="min-h-11 rounded border border-line px-2"
                     >
                       {RADIUS_OPTIONS.map((r) => (
                         <option key={r} value={r}>
@@ -327,7 +389,7 @@ export default function HomePage() {
                   {loading ? "搜尋中…" : `搜尋中心 ${formatRadius(radius)} 內共 ${items.length} 筆設施`}
                 </h2>
                 {hasUnknown && !loading && (
-                  <p className="px-4 text-sm text-slate-700">「狀態未知」表示目前沒有即時狀態資料，請以現場為準。</p>
+                  <p className="px-4 text-sm text-ink-soft">「狀態未知」表示目前沒有即時狀態資料，請以現場為準。</p>
                 )}
                 {error && (
                   <div role="alert" className="mx-4 my-2 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
@@ -342,7 +404,7 @@ export default function HomePage() {
                   </div>
                 )}
                 {!loading && !error && items.length === 0 && (
-                  <p className="px-4 py-2 text-slate-700">
+                  <p className="px-4 py-2 text-ink-soft">
                     {types.length === 0
                       ? "請至少選一種設施類型。"
                       : `${formatRadius(radius)}內沒有找到設施，可以把搜尋半徑調大，或移動地圖後按「搜尋這個區域」。`}
@@ -354,7 +416,7 @@ export default function HomePage() {
           )}
 
           {selectingId !== null && (
-            <p className="px-4 py-2 text-slate-700" aria-busy="true">
+            <p className="px-4 py-2 text-ink-soft" aria-busy="true">
               設施資料載入中…
             </p>
           )}
@@ -365,7 +427,7 @@ export default function HomePage() {
           )}
         </main>
 
-        <section aria-label="設施地圖（可拖曳選擇搜尋位置；鍵盤使用者請用設施清單）" className="order-1 h-[35dvh] shrink-0 md:order-2 md:h-auto md:flex-1">
+        <section aria-label="設施地圖（可拖曳選擇搜尋位置；鍵盤使用者請用設施清單）" className="order-1 h-[35dvh] shrink-0 overflow-hidden md:order-2 md:m-4 md:h-auto md:flex-1 md:rounded-2xl md:border md:border-line">
           <MapView
             data={geojson}
             center={center}

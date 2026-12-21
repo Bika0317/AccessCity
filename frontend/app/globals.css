@@ -1,6 +1,14 @@
 @import "tailwindcss";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
+/* 簡約風格：淺灰底＋深石板藍灰的小漸層，不用圖示，只靠字重與留白分層 */
+@theme {
+  --color-ink: #1c2430;
+  --color-ink-soft: #3a4656;
+  --color-mist: #eef0f3;
+  --color-line: #d9dde3;
+}
+
 :root {
   color-scheme: light;
 }
@@ -14,11 +22,42 @@ body {
   font-family: "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   font-size: 1.0625rem; /* 17px，比預設大一點，高齡者較好讀 */
   line-height: 1.6;
+  background: var(--color-mist);
+  color: var(--color-ink);
+}
+
+@layer components {
+  /* 主要按鈕：深色小漸層 */
+  .btn-primary {
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg px-5 font-semibold text-white shadow-sm transition;
+    background-image: linear-gradient(135deg, #2b3646 0%, #1c2430 100%);
+  }
+  .btn-primary:hover {
+    background-image: linear-gradient(135deg, #3a4656 0%, #252f3d 100%);
+  }
+  .btn-primary:disabled {
+    @apply opacity-60;
+  }
+  /* 次要按鈕：白底細框 */
+  .btn-quiet {
+    @apply inline-flex min-h-11 items-center justify-center rounded-lg border border-line bg-white px-4 font-semibold text-ink transition hover:border-ink-soft;
+  }
+  /* 區塊卡片 */
+  .card {
+    @apply rounded-2xl border border-line bg-white;
+  }
+  /* 首頁與頂列背景：由淺灰到稍深灰的極淡漸層 */
+  .surface-gradient {
+    background-image: linear-gradient(180deg, #f6f7f9 0%, #e7eaee 100%);
+  }
+  .text-link {
+    @apply font-medium text-ink underline decoration-ink-soft/40 underline-offset-4 hover:decoration-ink;
+  }
 }
 
 /* 鍵盤使用者一定看得到焦點 */
 :focus-visible {
-  outline: 3px solid #1d4ed8;
+  outline: 3px solid #1c2430;
   outline-offset: 2px;
 }
 

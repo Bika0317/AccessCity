@@ -64,6 +64,7 @@ jobs:
         working-directory: frontend
         env:
           NEXT_PUBLIC_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+          NEXT_PUBLIC_AI_ENDPOINT: ${{ vars.AI_ENDPOINT }}
         run: |
           npm ci
           npm run build
