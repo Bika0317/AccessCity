@@ -78,8 +78,11 @@ export async function POST(request) {
       temperature: 0.2,
     }),
     signal: AbortSignal.timeout(10000),
-  }).catch(() => null);
-  if (!res?.ok) return json({ error: "upstream" }, 502);
+  }).catch((e) => (console.error("groq fetch", e.name), null));
+  if (!res?.ok) {
+    if (res) console.error("groq", res.status, (await res.text()).slice(0, 300));
+    return json({ error: "upstream" }, 502);
+  }
 
   try {
     const data = await res.json();
