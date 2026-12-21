@@ -2,7 +2,7 @@
 // 只做一件事：把使用者的一句話轉成本站的設施類型＋一句回覆，不回傳任何地點。
 //
 // 環境變數：
-//   GROQ_API_KEY    必填，console.groq.com 建立的金鑰
+//   GROQ_API_KEY    必填，console.groq.com 建立的金鑰（也接受名稱 groq）
 //   GROQ_MODEL      選填，預設 llama-3.3-70b-versatile（支援 JSON 模式）
 //   ALLOWED_ORIGIN  選填，預設 https://bika0317.github.io（只接受這個網站呼叫）
 
@@ -29,6 +29,7 @@ ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 若內容與找設施無關，types 回空陣列，reply 請他描述想找的設施。
 只輸出 JSON：{"types": ["代碼"], "reply": "一句話"}`;
 
+const KEY = process.env.GROQ_API_KEY ?? process.env.groq;
 const ORIGIN = process.env.ALLOWED_ORIGIN ?? "https://bika0317.github.io";
 
 const CORS = {
@@ -53,7 +54,7 @@ export function OPTIONS() {
 export async function POST(request) {
   // 擋掉其他網站的瀏覽器呼叫（非瀏覽器仍可偽造，所以 Groq 主控台要設用量上限）
   if (request.headers.get("origin") !== ORIGIN) return json({ error: "forbidden" }, 403);
-  if (!process.env.GROQ_API_KEY) return json({ error: "not configured" }, 503);
+  if (!KEY) return json({ error: "not configured" }, 503);
 
   let message;
   try {
@@ -65,7 +66,7 @@ export async function POST(request) {
 
   const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
-    headers: { Authorization: `Bearer ${process.env.GROQ_API_KEY}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
       model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
       messages: [
