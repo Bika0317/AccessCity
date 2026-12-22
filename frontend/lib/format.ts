@@ -61,11 +61,16 @@ export function formatDistance(m: number | null): string {
   return `直線 ${(m / 1000).toFixed(1)} 公里`;
 }
 
-// shortcut: 直線距離 ×1.3 估實際路程、每分鐘 67 公尺（時速 4 公里），輪椅或長者可能更慢；有輪椅路線時以路線時間為準
-export function walkText(m: number | null): string {
+/** 有實際步行道路時間就用它；沒有時（路線服務未設定或失敗）才用直線距離估算，並標「估」 */
+export function walkText(m: number | null, walk?: { duration_s: number }): string {
+  if (walk) {
+    const min = Math.max(1, Math.round(walk.duration_s / 60));
+    return min > 60 ? "步行超過 1 小時" : `步行 ${min} 分鐘`;
+  }
   if (m === null) return "";
+  // 直線 ×1.3 當路程、每分鐘 67 公尺（時速 4 公里）
   const min = Math.max(1, Math.round((m * 1.3) / 67));
-  return min > 60 ? "步行超過 1 小時" : `步行約 ${min} 分鐘`;
+  return min > 60 ? "步行超過 1 小時（估）" : `步行約 ${min} 分鐘（估）`;
 }
 
 export function transitUrl(from: { lat: number; lng: number }, to: { lat: number; lng: number }): string {

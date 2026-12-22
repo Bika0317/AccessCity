@@ -125,3 +125,36 @@ export async function wheelchairRoute(from: { lat: number; lng: number }, to: { 
   if (!res.ok) throw new Error(ROUTE_ERRORS[body.error] ?? "目前無法規劃路線，請稍後再試。");
   return body as WheelchairRoute;
 }
+
+export interface Walk {
+  distance_m: number;
+  duration_s: number;
+}
+
+/** 依實際步行道路算時間（最多 25 筆）；沒設定或失敗回空物件，畫面改用估算 */
+export async function walkTimes(
+  from: { lat: number; lng: number },
+  items: { id: number; lat: number; lng: number }[],
+  signal?: AbortSignal,
+): Promise<Record<number, Walk>> {
+  const list = items.slice(0, 25);
+  if (!ENDPOINT || list.length === 0) return {};
+  try {
+    const res = await fetch(ENDPOINT.replace(/\/ask$/, "/walk"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to: list.map(({ lat, lng }) => ({ lat, lng })) }),
+      signal: signal ?? AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return {};
+    const body = (await res.json()) as { items?: (Walk | null)[] };
+    const out: Record<number, Walk> = {};
+    list.forEach((f, i) => {
+      const w = body.items?.[i];
+      if (w) out[f.id] = w;
+    });
+    return out;
+  } catch {
+    return {};
+  }
+}

@@ -5,9 +5,10 @@ interface Props {
   items: FacilitySummary[];
   selectedId: number | null;
   onSelect: (id: number) => void;
+  walks?: Record<number, { duration_s: number }>; // 實際步行時間
 }
 
-export default function FacilityList({ items, selectedId, onSelect }: Props) {
+export default function FacilityList({ items, selectedId, onSelect, walks = {} }: Props) {
   return (
     <ol className="divide-y divide-line" aria-label="附近設施，依距離由近到遠">
       {items.map((f) => (
@@ -43,7 +44,7 @@ export default function FacilityList({ items, selectedId, onSelect }: Props) {
             </span>
             <span className="shrink-0 text-right text-sm tabular-nums">
               <span className="block font-medium text-ink">{formatDistance(f.distance_m)}</span>
-              <span className="block text-ink-soft">{walkText(f.distance_m)}</span>
+              <span className="block text-ink-soft">{walkText(f.distance_m, walks[f.id])}</span>
             </span>
           </button>
         </li>

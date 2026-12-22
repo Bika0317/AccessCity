@@ -7,7 +7,7 @@ import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
-import { AI_ENABLED, recommend, understand, wheelchairRoute, type Pick, type WheelchairRoute } from "@/lib/intent";
+import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
@@ -43,6 +43,7 @@ export default function HomePage() {
   const [reply, setReply] = useState<string | null>(null);
   const [question, setQuestion] = useState<string | null>(null);
   const [picks, setPicks] = useState<Pick[]>([]);
+  const [walks, setWalks] = useState<Record<number, Walk>>({});
   const [nearest, setNearest] = useState<FacilitySummary | null>(null);
   const [route, setRoute] = useState<WheelchairRoute | null>(null);
   const [routing, setRouting] = useState(false);
@@ -134,6 +135,16 @@ export default function HomePage() {
     recommend(question, items.slice(0, 10), ac.signal).then((p) => !ac.signal.aborted && setPicks(p));
     return () => ac.abort();
   }, [question, items, loading]);
+
+  // 依實際步行道路算最近 25 筆（加上「最近一處」）的時間
+  useEffect(() => {
+    const targets = nearest ? [nearest] : items;
+    setWalks({}); // 搜尋中心換了，舊時間不能用
+    if (loading || targets.length === 0) return;
+    const ac = new AbortController();
+    walkTimes(center, targets, ac.signal).then((w) => !ac.signal.aborted && setWalks(w));
+    return () => ac.abort();
+  }, [items, nearest, loading, center]);
 
   // 半徑內沒有時，找全市最近的一筆
   useEffect(() => {
@@ -353,7 +364,7 @@ export default function HomePage() {
                   怎麼過去
                 </h3>
                 <p className="text-sm text-ink-soft">
-                  從搜尋中心出發，{formatDistance(selected.distance_m)}，{walkText(selected.distance_m)}（估算）。
+                  從搜尋中心出發，{walkText(selected.distance_m, walks[selected.id])}（{formatDistance(selected.distance_m)}）。
                 </p>
                 {AI_ENABLED && (selected.distance_m ?? 0) <= 10000 && (
                   <button type="button" className="btn-primary mt-2" disabled={routing} onClick={() => planRoute(selected)}>
@@ -410,7 +421,7 @@ export default function HomePage() {
                             <button type="button" onClick={() => select(f.id)} className="min-h-11 w-full py-2 text-left hover:bg-mist">
                               <span className="block font-semibold">{f.name}</span>
                               <span className="block text-sm text-ink-soft">
-                                {p.reason}・{walkText(f.distance_m)}
+                                {p.reason}・{walkText(f.distance_m, walks[f.id])}
                               </span>
                             </button>
                           </li>
@@ -515,7 +526,7 @@ export default function HomePage() {
                   <div className="card mx-4 my-2 p-4">
                     <p>
                       {formatRadius(radius)}內沒有找到。最近的是 <strong>{nearest.name}</strong>（{nearest.type_label}），
-                      {formatDistance(nearest.distance_m)}，{walkText(nearest.distance_m)}。
+                      {formatDistance(nearest.distance_m)}，{walkText(nearest.distance_m, walks[nearest.id])}。
                     </p>
                     <button type="button" className="btn-quiet mt-2" onClick={() => select(nearest.id)}>
                       看怎麼過去
@@ -529,7 +540,7 @@ export default function HomePage() {
                       : `${formatRadius(radius)}內沒有找到設施，可以把搜尋半徑調大，或移動地圖後按「搜尋這個區域」。`}
                   </p>
                 )}
-                <FacilityList items={items} selectedId={lastSelectedId} onSelect={select} />
+                <FacilityList items={items} selectedId={lastSelectedId} onSelect={select} walks={walks} />
               </section>
             </>
           )}

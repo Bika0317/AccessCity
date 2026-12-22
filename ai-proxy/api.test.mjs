@@ -35,3 +35,12 @@ test("路線：超過 10 公里或在臺灣外拒絕；正常時整理成步驟"
   assert.equal(body.distance_m, 812);
   assert.deepEqual(body.steps, [{ instruction: "直行", distance_m: 100 }]);
 });
+
+test("步行矩陣：每個設施一筆，找不到路的為 null", async () => {
+  const walk = await import("./api/walk.js");
+  globalThis.fetch = fakeFetch({ distances: [[420.4, null]], durations: [[310, null]] });
+  const tpe = { lat: 25.0478, lng: 121.517 };
+  const res = await walk.POST(req({ from: tpe, to: [{ lat: 25.05, lng: 121.52 }, { lat: 25.06, lng: 121.52 }] }));
+  assert.deepEqual(await res.json(), { items: [{ distance_m: 420, duration_s: 310 }, null] });
+  assert.equal((await walk.POST(req({ from: tpe, to: Array(26).fill(tpe) }))).status, 400);
+});

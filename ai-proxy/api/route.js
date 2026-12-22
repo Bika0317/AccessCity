@@ -7,7 +7,7 @@ export { OPTIONS };
 
 const MAX_KM = 10; // 只做步行範圍內的路線，也避免被拿去濫用
 
-function point(p) {
+export function point(p) {
   const lat = Number(p?.lat);
   const lng = Number(p?.lng);
   // 臺灣本島範圍

@@ -61,7 +61,7 @@ GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一�
 - **推薦**：網站把最近 10 筆設施交給 Groq，Groq 只能從中挑 1～3 筆，並附上理由。理由用使用者輸入的語言撰寫。
 - **輪椅路線** `/api/route`：使用 OpenRouteService 的 wheelchair 路線（避開階梯），需要在 Vercel 設定 `ORS_API_KEY`（openrouteservice.org 可免費申請）。只規劃 10 公里以內的路線；超過 1.5 公里時，另外提供 Google 地圖大眾運輸導航連結。
 
-清單上的「步行約 N 分鐘」是估算值：直線距離乘以 1.3，再以時速 4 公里換算。
+清單上的步行時間：`/api/walk` 會用 OpenRouteService 依實際步行道路，算出最近 25 筆的距離與時間。路線服務未設定或失敗時，才改用直線距離 ×1.3、時速 4 公里估算，並在數字旁標「估」。
 
 中繼站只接受 `ALLOWED_ORIGIN`（預設 `https://bika0317.github.io`）來的瀏覽器呼叫，每句最多 300 字。
 
