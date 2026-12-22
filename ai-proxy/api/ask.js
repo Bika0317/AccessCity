@@ -3,7 +3,7 @@
 //
 // 環境變數：
 //   GROQ_API_KEY    必填，console.groq.com 建立的金鑰（也接受名稱 groq）
-//   GROQ_MODEL      選填，預設 llama-3.3-70b-versatile（支援 JSON 模式）
+//   GROQ_MODEL      選填，預設 openai/gpt-oss-20b（支援 JSON 模式）
 //   ALLOWED_ORIGIN  選填，預設 https://bika0317.github.io（只接受這個網站呼叫）
 
 // 與 frontend/lib/data.ts 的 TYPE_LABELS 一致；新增類型時兩邊都要改
@@ -68,13 +68,14 @@ export async function POST(request) {
     method: "POST",
     headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
     body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? "llama-3.3-70b-versatile",
+      model: process.env.GROQ_MODEL ?? "openai/gpt-oss-20b",
       messages: [
         { role: "system", content: SYSTEM },
         { role: "user", content: message.trim() },
       ],
       response_format: { type: "json_object" },
-      max_tokens: 200,
+      max_tokens: 1000, // 推理模型的思考也算在內
+      reasoning_effort: "low",
       temperature: 0.2,
     }),
     signal: AbortSignal.timeout(10000),
