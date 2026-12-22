@@ -8,12 +8,11 @@ async function openList(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: /公共飲水機/ }).click();
 }
 
-test("首頁打一句話，沒有 Groq 時用關鍵字找到設施", async ({ page }) => {
+test("首頁打一句話就找到設施（有 Groq 用 Groq，沒有用關鍵字）", async ({ page }) => {
   await page.goto("./");
   await expect(page.getByRole("heading", { level: 1, name: "今天想要找什麼設施？" })).toBeVisible();
   await page.getByLabel("今天想要找什麼設施？").fill("口渴想喝水");
   await page.getByRole("button", { name: "開始找" }).click();
-  await expect(page.getByText(/幫你找附近的/)).toBeVisible();
   await expect(page.locator("[data-facility-id]").first()).toBeVisible();
 });
 test("清單顯示附近設施，點選後可看詳細並回到原位置", async ({ page }) => {
@@ -41,9 +40,26 @@ test("全部取消勾選時顯示提示，而不是一直顯示搜尋中", async
 });
 
 test("可以只用鍵盤操作清單", async ({ page }) => {
-  await openList(page);
-  await expect(page.locator("[data-facility-id]").first()).toBeVisible();
-  await page.keyboard.press("Tab"); // 跳到設施清單
+  await page.goto("./");
+  await page.getByRole("button", { name: /公共飲水機/ }).focus();
   await page.keyboard.press("Enter");
-  await expect(page.locator("#main")).toBeFocused();
+  await expect(page.locator("#main")).toBeFocused(); // 進到結果後焦點在清單區
+  const first = page.locator("[data-facility-id]").first();
+  await first.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
+});
+
+// 推薦、路線要有 Groq 中繼站，只在測正式網站（設了 E2E_BASE_URL）時跑
+test("問一句話 → 推薦 → 規劃路線", async ({ page }) => {
+  test.skip(!process.env.E2E_BASE_URL, "需要正式網站的 Groq 中繼站");
+  test.setTimeout(90_000);
+  await page.goto("./");
+  await page.getByLabel("今天想要找什麼設施？").fill("阿嬤坐輪椅要上廁所");
+  await page.getByRole("button", { name: "開始找" }).click();
+  const picks = page.getByRole("heading", { name: "推薦給你" });
+  await expect(picks).toBeVisible({ timeout: 30_000 });
+  await page.locator('section[aria-labelledby="picks-h"] button').first().click();
+  await page.getByRole("button", { name: "規劃輪椅路線" }).click();
+  await expect(page.getByText(/(輪椅|一般步行)路線 .+ 分鐘/)).toBeVisible({ timeout: 45_000 });
 });

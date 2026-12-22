@@ -129,6 +129,11 @@ export default function HomePage() {
     return () => ac.abort();
   }, [overview, types, radius, center, reloadKey]);
 
+  // 從首頁進到結果時把焦點移到清單區，鍵盤與螢幕報讀使用者才知道畫面換了
+  useEffect(() => {
+    if (started) mainRef.current?.focus();
+  }, [started]);
+
   // 今日施工：開網頁時抓一次，之後每 10 分鐘更新（跟市府資料同步頻率）
   useEffect(() => {
     const ac = new AbortController();
