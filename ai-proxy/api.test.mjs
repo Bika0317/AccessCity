@@ -121,6 +121,7 @@ test("繞開施工：起終點附近的施工換成避開區域；避開後找�
   assert.equal(out.wheelchair, true);
   assert.equal(out.avoided, 0);
   assert.equal(out.steps[0].instruction, "向右轉");
+  assert.equal(route.toTraditional("向 西 前进"), "向西前進");
 });
 
 test("簡轉繁對照表兩邊字數相同", async () => {
