@@ -379,9 +379,14 @@ export default function HomePage() {
                 {route && (
                   <div className="mt-3">
                     <p role="status" className="font-semibold">
-                      輪椅路線 {formatDistance(route.distance_m).replace("直線 ", "")}・約 {Math.max(1, Math.round(route.duration_s / 60))} 分鐘
+                      {route.wheelchair ? "輪椅路線" : "一般步行路線"} {formatDistance(route.distance_m).replace("直線 ", "")}・約{" "}
+                      {Math.max(1, Math.round(route.duration_s / 60))} 分鐘
                     </p>
-                    <p className="text-sm text-ink-soft">路線避開階梯，已畫在地圖上；路段資料可能不完整，請以現場為準。</p>
+                    <p className="text-sm text-ink-soft">
+                      {route.wheelchair
+                        ? "路線避開階梯，已畫在地圖上；路段資料可能不完整，請以現場為準。"
+                        : "這一帶的輪椅通行資料不足，以下是一般步行路線，途中可能有階梯或高低差，請留意。"}
+                    </p>
                     <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
                       {route.steps.map((st, i) => (
                         <li key={i}>

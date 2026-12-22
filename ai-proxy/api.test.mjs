@@ -52,3 +52,17 @@ test("回覆語言依輸入文字判斷", async () => {
   assert.equal(replyLanguage("화장실"), "한국어");
   assert.equal(replyLanguage("想喝水"), "繁體中文");
 });
+
+test("輪椅路線找不到時退回一般步行，並標明 wheelchair: false", async () => {
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    if (String(url).includes("wheelchair")) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify({ features: [{ geometry: { type: "LineString", coordinates: [] }, properties: { summary: { distance: 500, duration: 400 }, segments: [] } }] }));
+  };
+  const res = await route.POST(req({ from: { lat: 25.0478, lng: 121.517 }, to: { lat: 25.05, lng: 121.52 } }));
+  const body = await res.json();
+  assert.equal(calls, 2);
+  assert.equal(body.wheelchair, false);
+  assert.equal(body.distance_m, 500);
+});

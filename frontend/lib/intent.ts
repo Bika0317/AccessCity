@@ -97,6 +97,7 @@ export async function recommend(
 }
 
 export interface WheelchairRoute {
+  wheelchair: boolean; // false：輪椅路線資料不足，改給一般步行路線
   geometry: GeoJSON.LineString;
   distance_m: number;
   duration_s: number;
