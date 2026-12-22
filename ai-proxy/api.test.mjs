@@ -117,7 +117,7 @@ test("繞開施工：起終點附近的施工換成避開區域；避開後找�
   };
   const res = await route.POST(req({ from: { lat: 25.0478, lng: 121.517 }, to: { lat: 25.05, lng: 121.52 } }));
   const out = await res.json();
-  assert.ok(bodies[0].options.avoid_polygons);
+  assert.ok(bodies.some((b) => b.options?.avoid_polygons));
   assert.equal(out.wheelchair, true);
   assert.equal(out.avoided, 0);
   assert.equal(out.steps[0].instruction, "向右轉");
@@ -127,4 +127,25 @@ test("簡轉繁對照表兩邊字數相同", async () => {
   const src = (await import("node:fs")).readFileSync(new URL("./api/route.js", import.meta.url), "utf8");
   const [, a, b] = /\[\.\.\."(.+?)"\]\.map\(\(c, i\) => \[c, "(.+?)"\[i\]\]\)/.exec(src);
   assert.equal([...a].length, [...b].length);
+});
+
+test("繞開施工若多走太多就不繞，回報少繞了多少", async () => {
+  const routeOf = (d) => new Response(JSON.stringify({ features: [{ geometry: { type: "LineString", coordinates: [] }, properties: { summary: { distance: d, duration: d }, segments: [] } }] }));
+  const run = async (aroundDist) => {
+    globalThis.fetch = async (url, init) => {
+      if (String(url).includes("Appwork")) {
+        return new Response(JSON.stringify({ features: [{ properties: { Ac_no: "1", X: "302000", Y: "2770700" } }] }));
+      }
+      return routeOf(JSON.parse(init.body).options ? aroundDist : 300);
+    };
+    return (await route.POST(req({ from: { lat: 25.0478, lng: 121.517 }, to: { lat: 25.05, lng: 121.52 } }))).json();
+  };
+  const ok = await run(500); // 多 200 公尺：值得
+  assert.equal(ok.avoided, 1);
+  assert.equal(ok.detour_m, 200);
+  assert.equal(ok.distance_m, 500);
+  const no = await run(5200); // 多 4.9 公里：不值得
+  assert.equal(no.avoided, 0);
+  assert.equal(no.skipped_detour_m, 4900);
+  assert.equal(no.distance_m, 300);
 });

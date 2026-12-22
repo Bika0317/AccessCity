@@ -426,7 +426,8 @@ export default function HomePage() {
                     </p>
                     {route.avoided > 0 && (
                       <p className="mt-2 rounded-xl border border-line bg-mist px-3 py-2 text-sm">
-                        附近有 {route.avoided} 處施工，已避開施工範圍，為你挑選較好走的路段。
+                        附近有 {route.avoided} 處施工，已因施工為你挑選最佳路段
+                        {route.detour_m > 0 ? `，多走約 ${route.detour_m} 公尺` : "，不必多繞路"}。
                       </p>
                     )}
                     {(() => {
@@ -439,7 +440,11 @@ export default function HomePage() {
                               .slice(0, 3)
                               .map((h) => h.properties.addr ?? h.properties.kind)
                               .join("；")}
-                            。經過時請留意圍籬與改道。
+                            。
+                            {route.skipped_detour_m !== null
+                              ? `完全避開要多走約 ${(route.skipped_detour_m / 1000).toFixed(1)} 公里，所以仍走這條；`
+                              : ""}
+                            經過時請留意圍籬與改道。
                           </p>
                         )
                       );

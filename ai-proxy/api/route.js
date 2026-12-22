@@ -1,5 +1,5 @@
 // 輪椅路線：OpenRouteService 的 wheelchair 路線（避開階梯、考慮坡度與路面），金鑰放在 Vercel。
-//   { from: {lat,lng}, to: {lat,lng} } → { wheelchair, avoided, geometry, distance_m, duration_s, steps: [{ instruction, distance_m }] }
+//   { from: {lat,lng}, to: {lat,lng} } → { wheelchair, avoided, detour_m, skipped_detour_m, geometry, distance_m, duration_s, steps: [{ instruction, distance_m }] }
 // 環境變數：ORS_API_KEY 必填（openrouteservice.org 免費註冊；API 網址已改為 api.heigit.org）
 import { OPTIONS, json, readBody } from "./_lib.js";
 import { avoidPolygons, loadConstruction } from "./construction.js";
@@ -28,6 +28,14 @@ function km([a, b], [c, d]) {
   return Math.hypot(x, y) * 6371;
 }
 
+function summarize(f) {
+  const s = f.properties?.summary ?? {};
+  const steps = (f.properties?.segments ?? [])
+    .flatMap((seg) => seg.steps ?? [])
+    .map((st) => ({ instruction: toTraditional(String(st.instruction ?? "")), distance_m: Math.round(st.distance ?? 0) }));
+  return { geometry: f.geometry, distance_m: Math.round(s.distance ?? 0), duration_s: Math.round(s.duration ?? 0), steps };
+}
+
 export async function POST(request) {
   const body = await readBody(request);
   if (!body) return json({ error: "forbidden" }, 403);
@@ -43,46 +51,52 @@ export async function POST(request) {
   const box = [Math.min(from[0], to[0]) - pad, Math.min(from[1], to[1]) - pad, Math.max(from[0], to[0]) + pad, Math.max(from[1], to[1]) + pad];
   const avoid = avoidPolygons((await loadConstruction()) ?? [], box);
 
-  // 依序嘗試：輪椅＋繞施工、輪椅、步行＋繞施工、步行。
-  // 臺北的 OSM 無障礙標註不完整，輪椅路線常斷；施工區塊太多也可能讓路線無解或被拒（400）。
-  const tries = [];
-  for (const profile of ["wheelchair", "foot-walking"]) {
-    if (avoid) tries.push({ profile, avoid: avoid.geometry });
-    tries.push({ profile, avoid: null });
-  }
-  let res = null;
-  let wheelchair = true;
-  let avoided = 0; // 繞開的施工處數
-  for (const t of tries) {
-    wheelchair = t.profile === "wheelchair";
-    avoided = t.avoid ? avoid.count : 0;
-    res = await fetch(`https://api.heigit.org/openrouteservice/v2/directions/${t.profile}/geojson`, {
+  // 輪椅優先、找不到再改一般步行（臺北的 OSM 無障礙標註不完整，輪椅路線常斷）。
+  // 每種都同時算「繞開施工」與「不繞」，繞路太遠就不繞，改為提醒。
+  const ors = async (profile, avoidGeom) => {
+    const r = await fetch(`https://api.heigit.org/openrouteservice/v2/directions/${profile}/geojson`, {
       method: "POST",
       headers: { Authorization: key, "Content-Type": "application/json" },
       body: JSON.stringify({
         coordinates: [from, to],
         language: "zh",
         instructions: true,
-        ...(t.avoid ? { options: { avoid_polygons: t.avoid } } : {}),
+        ...(avoidGeom ? { options: { avoid_polygons: avoidGeom } } : {}),
       }),
       signal: AbortSignal.timeout(15000),
     }).catch((e) => (console.error("ors fetch", e.name), null));
-    if (res?.ok) break;
-    if (res) console.error("ors", t.profile, avoided ? "avoid" : "", res.status, (await res.text()).slice(0, 300));
-    // 找不到路（404）或繞施工的區域被拒（400）才換下一種；其他錯誤直接放棄
-    if (!(res?.status === 404 || (res?.status === 400 && t.avoid))) break;
+    if (!r) return { status: 0 };
+    if (!r.ok) {
+      console.error("ors", profile, avoidGeom ? "avoid" : "", r.status, (await r.text()).slice(0, 300));
+      return { status: r.status };
+    }
+    try {
+      return { status: 200, f: (await r.json()).features[0] };
+    } catch {
+      return { status: 0 };
+    }
+  };
+  const dist = (x) => x.f?.properties?.summary?.distance ?? 0;
+
+  let last = { status: 0 };
+  for (const profile of ["wheelchair", "foot-walking"]) {
+    const [plain, around] = await Promise.all([ors(profile, null), avoid ? ors(profile, avoid.geometry) : { status: 0 }]);
+    last = plain;
+    if (plain.status !== 200 && around.status !== 200) {
+      if (plain.status === 404) continue; // 這種走法找不到路，換下一種
+      break;
+    }
+    const extra = plain.status === 200 && around.status === 200 ? Math.round(dist(around) - dist(plain)) : null;
+    // 繞路最多多走原路線的一半或 400 公尺（取大者），再多就不值得
+    const worth = around.status === 200 && (extra === null || extra <= Math.max(dist(plain) * 0.5, 400));
+    const chosen = worth ? around : plain;
+    return json({
+      ...summarize(chosen.f),
+      wheelchair: profile === "wheelchair",
+      avoided: worth ? avoid.count : 0, // 為了避開施工而考慮的施工處數
+      detour_m: worth ? Math.max(0, extra ?? 0) : 0, // 繞開施工多走的距離
+      skipped_detour_m: !worth && extra !== null ? extra : null, // 繞開要多走太多而沒繞
+    });
   }
-  if (!res) return json({ error: "upstream" }, 502);
-  if (!res.ok) return json({ error: res.status === 404 ? "no route" : "upstream" }, res.status === 404 ? 404 : 502);
-  try {
-    const f = (await res.json()).features[0];
-    const s = f.properties.summary ?? {};
-    const steps = (f.properties.segments ?? [])
-      .flatMap((seg) => seg.steps ?? [])
-      .map((st) => ({ instruction: toTraditional(String(st.instruction ?? "")), distance_m: Math.round(st.distance ?? 0) }));
-    return json({ wheelchair, avoided, geometry: f.geometry, distance_m: Math.round(s.distance ?? 0), duration_s: Math.round(s.duration ?? 0), steps });
-  } catch (e) {
-    console.error("ors parse", e.message);
-    return json({ error: "upstream" }, 502);
-  }
+  return json({ error: last.status === 404 ? "no route" : "upstream" }, last.status === 404 ? 404 : 502);
 }
