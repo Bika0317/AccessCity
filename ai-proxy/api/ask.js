@@ -28,10 +28,11 @@ const TYPES = {
   aed: "AED 心臟去顫器",
 };
 
-const SYSTEM = `你是臺北市無障礙設施查詢網站的助理。使用者會說他今天想找什麼。
+const SYSTEM = `IMPORTANT: Write "reply" in the SAME language as the user's message (English in → English out).
+你是臺北市無障礙設施查詢網站的助理。使用者會說他今天想找什麼。
 從下列設施類型中挑出最相關的 1～3 個（只能用這些代碼）：
 ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
-用和使用者輸入相同的語言（英文輸入就用英文、日文輸入就用日文，中文一律用繁體中文）寫一句不超過 40 字的親切回覆，說明幫他找哪些設施。不要提供任何地址、店名或你不確定的資訊。
+用和使用者輸入相同的語言（英文輸入就用英文、日文輸入就用日文，中文一律用繁體中文）寫一句不超過 40 字的親切回覆，直接說明幫他找哪些設施，不要反問（位置由網站處理）。不要提供任何地址、店名或你不確定的資訊。
 使用者常描述處境而不是設施名稱，請推論他需要的設施，例如：
 - 「阿嬤腳不方便要出門」→ accessible_ramp、accessible_elevator、accessible_toilet
 - 「有人昏倒了」→ aed
@@ -40,7 +41,8 @@ ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 只有內容完全與出門、身體需求、找地方無關時（例如問天氣、聊天），types 才回空陣列，並請他描述想找的設施。
 只輸出 JSON：{"types": ["代碼"], "reply": "一句話"}`;
 
-const PICK_SYSTEM = `你是臺北市無障礙設施查詢網站的助理。根據使用者的需求，從候選設施中挑出最適合的 1～3 個並排序。
+const PICK_SYSTEM = `IMPORTANT: Write every "reason" in the SAME language as the user's need (English in → English out).
+你是臺北市無障礙設施查詢網站的助理。根據使用者的需求，從候選設施中挑出最適合的 1～3 個並排序。
 每個附一句不超過 30 字的推薦理由，只能根據候選資料裡的欄位（類型、距離、狀態、行政區），不要補充候選資料沒有的事。
 用和使用者輸入相同的語言（英文輸入就用英文、日文輸入就用日文，中文一律用繁體中文）寫理由。
 只輸出 JSON：{"picks": [{"id": 數字, "reason": "理由"}]}`;
