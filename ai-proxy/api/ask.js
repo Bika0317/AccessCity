@@ -8,7 +8,7 @@
 //   GROQ_API_KEY    必填，console.groq.com 建立的金鑰（也接受名稱 groq）
 //   GROQ_MODEL      選填，預設 openai/gpt-oss-20b（支援 JSON 模式）
 //   ALLOWED_ORIGIN  選填，預設 https://bika0317.github.io（只接受這個網站呼叫）
-import { OPTIONS, groqJson, json, readBody } from "./_lib.js";
+import { OPTIONS, groqJson, json, readBody, replyLanguage } from "./_lib.js";
 
 export { OPTIONS };
 
@@ -64,7 +64,7 @@ export async function POST(request) {
       status: String(c?.status_label ?? "").slice(0, 10),
       district: String(c?.district ?? "").slice(0, 10),
     }));
-    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}\n候選：${JSON.stringify(list)}`);
+    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}\n候選：${JSON.stringify(list)}\nreason 必須用這個語言寫：${replyLanguage(message)}`);
     if (!out) return json({ error: "upstream" }, 502);
     const ids = new Set(list.map((c) => c.id));
     const picks = (Array.isArray(out.picks) ? out.picks : [])
@@ -74,7 +74,7 @@ export async function POST(request) {
     return json({ picks });
   }
 
-  const out = await groqJson(SYSTEM, message.trim());
+  const out = await groqJson(SYSTEM, `${message.trim()}\n\n（reply 必須用這個語言寫：${replyLanguage(message)}）`);
   if (!out) return json({ error: "upstream" }, 502);
   const types = (Array.isArray(out.types) ? out.types : []).filter((t) => t in TYPES).slice(0, 3);
   const reply = typeof out.reply === "string" ? out.reply.slice(0, 200) : "";

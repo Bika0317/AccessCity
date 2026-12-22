@@ -63,3 +63,12 @@ export async function groqJson(system, user) {
     return null;
   }
 }
+
+/** 依文字判斷回覆語言；模型常忽略「跟著使用者語言」的指示，所以明確告訴它 */
+export function replyLanguage(text) {
+  if (/[\u3040-\u30ff]/.test(text)) return "日本語";
+  if (/[\uac00-\ud7af]/.test(text)) return "한국어";
+  if (/[\u4e00-\u9fff]/.test(text)) return "繁體中文";
+  if (/[a-z]/i.test(text)) return "English";
+  return "繁體中文";
+}

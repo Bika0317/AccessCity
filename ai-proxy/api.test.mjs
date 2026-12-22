@@ -44,3 +44,11 @@ test("步行矩陣：每個設施一筆，找不到路的為 null", async () => 
   assert.deepEqual(await res.json(), { items: [{ distance_m: 420, duration_s: 310 }, null] });
   assert.equal((await walk.POST(req({ from: tpe, to: Array(26).fill(tpe) }))).status, 400);
 });
+
+test("回覆語言依輸入文字判斷", async () => {
+  const { replyLanguage } = await import("./api/_lib.js");
+  assert.equal(replyLanguage("Where is a toilet?"), "English");
+  assert.equal(replyLanguage("水を飲みたい"), "日本語");
+  assert.equal(replyLanguage("화장실"), "한국어");
+  assert.equal(replyLanguage("想喝水"), "繁體中文");
+});
