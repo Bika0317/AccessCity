@@ -76,17 +76,68 @@ export function toFeature(f) {
   };
 }
 
-export async function GET() {
+/** 抓市府今日施工並轉成 GeoJSON features；失敗回 null */
+export async function loadConstruction() {
   const res = await fetch(SOURCE, { signal: AbortSignal.timeout(15000) }).catch(() => null);
-  if (!res?.ok) return json({ error: "upstream" }, 502);
+  if (!res?.ok) return null;
   try {
     const text = (await res.text()).replace(/^\uFEFF/, "");
-    const features = (JSON.parse(text).features ?? []).map(toFeature);
-    const out = json({ type: "FeatureCollection", fetched_at: new Date().toISOString(), features });
-    out.headers.set("Cache-Control", "public, s-maxage=600, stale-while-revalidate=300");
-    return out;
+    return (JSON.parse(text).features ?? []).map(toFeature);
   } catch (e) {
     console.error("construction parse", e.message);
-    return json({ error: "upstream" }, 502);
+    return null;
   }
+}
+
+// 施工線段、點換成路線服務能避開的多邊形（回傳 { geometry, count }，count 為涉及的施工處數）：每段線往兩側各擴 HALF 公尺成長方形
+const HALF = 8;
+export function avoidPolygons(features, [minLng, minLat, maxLng, maxLat]) {
+  const ky = 110540;
+  const polys = [];
+  let count = 0;
+  const inBox = ([x, y]) => x >= minLng && x <= maxLng && y >= minLat && y <= maxLat;
+  const rect = (a, b) => {
+    const kx = 111320 * Math.cos((a[1] * Math.PI) / 180);
+    let dx = (b[0] - a[0]) * kx;
+    let dy = (b[1] - a[1]) * ky;
+    const len = Math.hypot(dx, dy);
+    // 點或極短的線：當成 16 公尺見方
+    const [ux, uy] = len < 1 ? [1, 0] : [dx / len, dy / len];
+    const ex = [a[0] - (ux * HALF) / kx, a[1] - (uy * HALF) / ky];
+    const ez = [b[0] + (ux * HALF) / kx, b[1] + (uy * HALF) / ky];
+    const nx = (-uy * HALF) / kx;
+    const ny = (ux * HALF) / ky;
+    const ring = [
+      [ex[0] + nx, ex[1] + ny],
+      [ez[0] + nx, ez[1] + ny],
+      [ez[0] - nx, ez[1] - ny],
+      [ex[0] - nx, ex[1] - ny],
+    ];
+    polys.push([[...ring, ring[0]].map(([x, y]) => [Number(x.toFixed(6)), Number(y.toFixed(6))])]);
+  };
+  for (const f of features) {
+    const g = f.geometry;
+    const lines =
+      g.type === "Point" ? [[g.coordinates]]
+      : g.type === "MultiPoint" ? g.coordinates.map((p) => [p])
+      : g.type === "LineString" ? [g.coordinates]
+      : g.type === "MultiLineString" || g.type === "Polygon" ? g.coordinates
+      : g.type === "MultiPolygon" ? g.coordinates.flat()
+      : [];
+    const hit = lines.filter((line) => line.some(inBox));
+    if (hit.length) count++;
+    for (const line of hit) {
+      if (line.length === 1) rect(line[0], line[0]);
+      for (let i = 1; i < line.length; i++) rect(line[i - 1], line[i]);
+    }
+  }
+  return polys.length ? { geometry: { type: "MultiPolygon", coordinates: polys }, count } : null;
+}
+
+export async function GET() {
+  const features = await loadConstruction();
+  if (!features) return json({ error: "upstream" }, 502);
+  const out = json({ type: "FeatureCollection", fetched_at: new Date().toISOString(), features });
+  out.headers.set("Cache-Control", "public, s-maxage=600, stale-while-revalidate=300");
+  return out;
 }

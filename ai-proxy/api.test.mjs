@@ -56,6 +56,7 @@ test("回覆語言依輸入文字判斷", async () => {
 test("輪椅路線找不到時退回一般步行，並標明 wheelchair: false", async () => {
   let calls = 0;
   globalThis.fetch = async (url) => {
+    if (String(url).includes("Appwork")) return new Response(JSON.stringify({ features: [] }));
     calls++;
     if (String(url).includes("wheelchair")) return new Response("{}", { status: 404 });
     return new Response(JSON.stringify({ features: [{ geometry: { type: "LineString", coordinates: [] }, properties: { summary: { distance: 500, duration: 400 }, segments: [] } }] }));
@@ -90,4 +91,40 @@ test("施工：TWD97 轉經緯度誤差小於 1 公尺（對照 pyproj），且�
   assert.equal(f.properties.blocks, true);
   assert.equal(f.geometry.type, "MultiLineString");
   assert.ok(!JSON.stringify(f).includes("0912") && !JSON.stringify(f).includes("蔡"));
+});
+
+test("繞開施工：起終點附近的施工換成避開區域；避開後找不到路就不繞", async () => {
+  const { avoidPolygons } = await import("./api/construction.js");
+  const line = { type: "Feature", geometry: { type: "MultiLineString", coordinates: [[[121.517, 25.049], [121.518, 25.049]]] } };
+  const far = { type: "Feature", geometry: { type: "Point", coordinates: [121.6, 25.1] } };
+  const poly = avoidPolygons([line, far], [121.5, 25.04, 121.53, 25.06]);
+  assert.equal(poly.count, 1); // 遠的那筆不算
+  assert.equal(poly.geometry.coordinates.length, 1);
+  const ring = poly.geometry.coordinates[0][0];
+  assert.deepEqual(ring[0], ring[4]); // 封閉
+  // 寬約 16 公尺
+  assert.ok(Math.abs((ring[0][1] - ring[3][1]) * 110540) > 15);
+
+  const bodies = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("Appwork")) {
+      return new Response(JSON.stringify({ features: [{ properties: { Ac_no: "1", X: "302000", Y: "2770700" } }] }));
+    }
+    const b = JSON.parse(init.body);
+    bodies.push(b);
+    if (b.options?.avoid_polygons) return new Response("{}", { status: 404 });
+    return new Response(JSON.stringify({ features: [{ geometry: { type: "LineString", coordinates: [] }, properties: { summary: {}, segments: [{ steps: [{ instruction: "向右转", distance: 10 }] }] } }] }));
+  };
+  const res = await route.POST(req({ from: { lat: 25.0478, lng: 121.517 }, to: { lat: 25.05, lng: 121.52 } }));
+  const out = await res.json();
+  assert.ok(bodies[0].options.avoid_polygons);
+  assert.equal(out.wheelchair, true);
+  assert.equal(out.avoided, 0);
+  assert.equal(out.steps[0].instruction, "向右轉");
+});
+
+test("簡轉繁對照表兩邊字數相同", async () => {
+  const src = (await import("node:fs")).readFileSync(new URL("./api/route.js", import.meta.url), "utf8");
+  const [, a, b] = /\[\.\.\."(.+?)"\]\.map\(\(c, i\) => \[c, "(.+?)"\[i\]\]\)/.exec(src);
+  assert.equal([...a].length, [...b].length);
 });

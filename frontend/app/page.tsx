@@ -424,12 +424,17 @@ export default function HomePage() {
                         ? "路線避開階梯，已畫在地圖上；路段資料可能不完整，請以現場為準。"
                         : "這一帶的輪椅通行資料不足，以下是一般步行路線，途中可能有階梯或高低差，請留意。"}
                     </p>
+                    {route.avoided > 0 && (
+                      <p className="mt-2 rounded-xl border border-line bg-mist px-3 py-2 text-sm">
+                        附近有 {route.avoided} 處施工，已避開施工範圍，為你挑選較好走的路段。
+                      </p>
+                    )}
                     {(() => {
                       const hits = constructionOnRoute(route.geometry, construction);
                       return (
                         hits.length > 0 && (
                           <p className="mt-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-sm text-orange-950">
-                            路線經過 {hits.length} 處施工路段（地圖上橘色虛線）：
+                            {route.avoided > 0 ? "仍無法完全避開，" : ""}路線經過 {hits.length} 處施工路段（地圖上橘色虛線）：
                             {hits
                               .slice(0, 3)
                               .map((h) => h.properties.addr ?? h.properties.kind)
