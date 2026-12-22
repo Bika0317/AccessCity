@@ -1,6 +1,6 @@
 // 輪椅路線：OpenRouteService 的 wheelchair 路線（避開階梯、考慮坡度與路面），金鑰放在 Vercel。
 //   { from: {lat,lng}, to: {lat,lng} } → { geometry, distance_m, duration_s, steps: [{ instruction, distance_m }] }
-// 環境變數：ORS_API_KEY 必填（openrouteservice.org 免費註冊）
+// 環境變數：ORS_API_KEY 必填（openrouteservice.org 免費註冊；API 網址已改為 api.heigit.org）
 import { OPTIONS, json, readBody } from "./_lib.js";
 
 export { OPTIONS };
@@ -31,7 +31,7 @@ export async function POST(request) {
   if (!from || !to) return json({ error: "bad request" }, 400);
   if (km(from, to) > MAX_KM) return json({ error: "too far" }, 400);
 
-  const res = await fetch("https://api.openrouteservice.org/v2/directions/wheelchair/geojson", {
+  const res = await fetch("https://api.heigit.org/openrouteservice/v2/directions/wheelchair/geojson", {
     method: "POST",
     headers: { Authorization: key, "Content-Type": "application/json" },
     body: JSON.stringify({ coordinates: [from, to], language: "zh", instructions: true }),

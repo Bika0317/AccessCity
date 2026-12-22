@@ -15,7 +15,7 @@ export async function POST(request) {
   const to = Array.isArray(body.to) ? body.to.map(point) : [];
   if (!from || to.length === 0 || to.length > 25 || to.some((p) => !p)) return json({ error: "bad request" }, 400);
 
-  const res = await fetch("https://api.openrouteservice.org/v2/matrix/foot-walking", {
+  const res = await fetch("https://api.heigit.org/openrouteservice/v2/matrix/foot-walking", {
     method: "POST",
     headers: { Authorization: key, "Content-Type": "application/json" },
     body: JSON.stringify({
