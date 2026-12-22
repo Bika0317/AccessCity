@@ -28,6 +28,7 @@ interface Props {
   focusPoint: (LatLng & { key: number }) | null; // 選到設施時移過去，不改搜尋中心
   onSelect: (id: number) => void;
   onCenterChange: (c: LatLng) => void;
+  route?: GeoJSON.LineString | null; // 輪椅路線
 }
 
 const typeColorExpr = [
@@ -53,6 +54,7 @@ export default function MapView({
   focusPoint,
   onSelect,
   onCenterChange,
+  route = null,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
@@ -94,6 +96,14 @@ export default function MapView({
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), "top-right");
 
       m.on("load", () => {
+        m.addSource("route", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        m.addLayer({
+          id: "route",
+          type: "line",
+          source: "route",
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: { "line-color": "#1c2430", "line-width": 6, "line-opacity": 0.85 },
+        });
         m.addSource("facilities", {
           type: "geojson",
           data: { type: "FeatureCollection", features: [] },
@@ -199,6 +209,20 @@ export default function MapView({
     if (!ready || !map || !data) return;
     (map.getSource("facilities") as GeoJSONSource | undefined)?.setData(data);
   }, [data, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    const src = map.getSource("route") as GeoJSONSource | undefined;
+    if (!route) {
+      src?.setData({ type: "FeatureCollection", features: [] });
+      return;
+    }
+    src?.setData({ type: "Feature", geometry: route, properties: {} });
+    const b = new maplibregl.LngLatBounds();
+    for (const c of route.coordinates) b.extend(c as [number, number]);
+    if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 17 });
+  }, [route, ready]);
 
   useEffect(() => {
     const map = mapRef.current;

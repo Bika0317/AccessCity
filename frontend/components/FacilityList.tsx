@@ -1,4 +1,4 @@
-import { STATUS_STYLE, TYPE_COLORS, formatDistance } from "@/lib/format";
+import { STATUS_STYLE, TYPE_COLORS, formatDistance, walkText } from "@/lib/format";
 import type { FacilitySummary } from "@/lib/types";
 
 interface Props {
@@ -41,8 +41,9 @@ export default function FacilityList({ items, selectedId, onSelect }: Props) {
                 )}
               </span>
             </span>
-            <span className="shrink-0 text-sm font-medium tabular-nums text-ink">
-              {formatDistance(f.distance_m)}
+            <span className="shrink-0 text-right text-sm tabular-nums">
+              <span className="block font-medium text-ink">{formatDistance(f.distance_m)}</span>
+              <span className="block text-ink-soft">{walkText(f.distance_m)}</span>
             </span>
           </button>
         </li>

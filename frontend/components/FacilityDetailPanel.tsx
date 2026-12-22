@@ -12,6 +12,7 @@ import type { FacilityDetail } from "@/lib/types";
 interface Props {
   facility: FacilityDetail;
   onBack: () => void;
+  children?: React.ReactNode; // 例如輪椅路線
 }
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
@@ -23,7 +24,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function FacilityDetailPanel({ facility: f, onBack }: Props) {
+export default function FacilityDetailPanel({ facility: f, onBack, children }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [f.id]);
 
@@ -75,6 +76,7 @@ export default function FacilityDetailPanel({ facility: f, onBack }: Props) {
         用 Google 地圖導航（另開視窗）
       </a>
       <p className="mt-1 text-sm text-ink-soft">導航路線不保證符合無障礙需求，出發前請留意現場狀況。</p>
+      {children}
 
       <dl className="mt-3 divide-y divide-line">
         <Row label="地址" value={f.address} />

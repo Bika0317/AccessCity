@@ -1,0 +1,37 @@
+// node --test：用假的 fetch 模擬 Groq 與 OpenRouteService
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+process.env.GROQ_API_KEY = "test";
+process.env.ORS_API_KEY = "test";
+const ask = await import("./api/ask.js");
+const route = await import("./api/route.js");
+
+const req = (body, origin = "https://bika0317.github.io") =>
+  new Request("https://x/api", { method: "POST", headers: { origin, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const fakeFetch = (payload, status = 200) => async () =>
+  new Response(JSON.stringify(payload), { status });
+
+test("推薦只留候選清單裡的設施編號", async () => {
+  globalThis.fetch = fakeFetch({ choices: [{ message: { content: JSON.stringify({ picks: [{ id: 2, reason: "最近" }, { id: 999, reason: "編造" }] }) } }] });
+  const res = await ask.POST(req({ message: "想喝水", candidates: [{ id: 1, name: "A" }, { id: 2, name: "B" }] }));
+  assert.deepEqual(await res.json(), { picks: [{ id: 2, reason: "最近" }] });
+});
+
+test("其他網站呼叫一律拒絕", async () => {
+  const res = await ask.POST(req({ message: "想喝水" }, "https://evil.example"));
+  assert.equal(res.status, 403);
+});
+
+test("路線：超過 10 公里或在臺灣外拒絕；正常時整理成步驟", async () => {
+  const tpe = { lat: 25.0478, lng: 121.517 };
+  assert.equal((await route.POST(req({ from: tpe, to: { lat: 24.15, lng: 120.67 } }))).status, 400);
+  assert.equal((await route.POST(req({ from: tpe, to: { lat: 35, lng: 139 } }))).status, 400);
+  globalThis.fetch = fakeFetch({
+    features: [{ geometry: { type: "LineString", coordinates: [] }, properties: { summary: { distance: 812.4, duration: 650 }, segments: [{ steps: [{ instruction: "直行", distance: 100.2 }] }] } }],
+  });
+  const res = await route.POST(req({ from: tpe, to: { lat: 25.05, lng: 121.52 } }));
+  const body = await res.json();
+  assert.equal(body.distance_m, 812);
+  assert.deepEqual(body.steps, [{ instruction: "直行", distance_m: 100 }]);
+});

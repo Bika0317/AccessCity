@@ -1,10 +1,16 @@
 // Groq 中繼站（Vercel Function）：金鑰只存在 Vercel 的環境變數，網頁拿不到。
-// 只做一件事：把使用者的一句話轉成本站的設施類型＋一句回覆，不回傳任何地點。
+// 兩種用法：
+//   { message }               → { types, reply }：一句話轉成本站的設施類型
+//   { message, candidates }   → { picks: [{ id, reason }] }：從本站算好的附近設施中挑推薦
+// 模型只能挑本站給的類型與設施，不會產生任何地點。
 //
 // 環境變數：
 //   GROQ_API_KEY    必填，console.groq.com 建立的金鑰（也接受名稱 groq）
 //   GROQ_MODEL      選填，預設 openai/gpt-oss-20b（支援 JSON 模式）
 //   ALLOWED_ORIGIN  選填，預設 https://bika0317.github.io（只接受這個網站呼叫）
+import { OPTIONS, groqJson, json, readBody } from "./_lib.js";
+
+export { OPTIONS };
 
 // 與 frontend/lib/data.ts 的 TYPE_LABELS 一致；新增類型時兩邊都要改
 const TYPES = {
@@ -25,7 +31,7 @@ const TYPES = {
 const SYSTEM = `你是臺北市無障礙設施查詢網站的助理。使用者會說他今天想找什麼。
 從下列設施類型中挑出最相關的 1～3 個（只能用這些代碼）：
 ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
-用繁體中文寫一句不超過 40 字的親切回覆，說明幫他找哪些設施。不要提供任何地址、店名或你不確定的資訊。
+用使用者輸入的語言（中文一律用繁體中文）寫一句不超過 40 字的親切回覆，說明幫他找哪些設施。不要提供任何地址、店名或你不確定的資訊。
 使用者常描述處境而不是設施名稱，請推論他需要的設施，例如：
 - 「阿嬤腳不方便要出門」→ accessible_ramp、accessible_elevator、accessible_toilet
 - 「有人昏倒了」→ aed
@@ -34,69 +40,41 @@ ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 只有內容完全與出門、身體需求、找地方無關時（例如問天氣、聊天），types 才回空陣列，並請他描述想找的設施。
 只輸出 JSON：{"types": ["代碼"], "reply": "一句話"}`;
 
-const KEY = process.env.GROQ_API_KEY ?? process.env.groq;
-const ORIGIN = process.env.ALLOWED_ORIGIN ?? "https://bika0317.github.io";
-
-const CORS = {
-  "Access-Control-Allow-Origin": ORIGIN,
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type",
-  Vary: "Origin",
-};
-
-function json(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...CORS, "Content-Type": "application/json; charset=utf-8" },
-  });
-}
-
-// 瀏覽器送 JSON 前的預檢；204 不能帶內容
-export function OPTIONS() {
-  return new Response(null, { status: 204, headers: CORS });
-}
+const PICK_SYSTEM = `你是臺北市無障礙設施查詢網站的助理。根據使用者的需求，從候選設施中挑出最適合的 1～3 個並排序。
+每個附一句不超過 30 字的推薦理由，只能根據候選資料裡的欄位（類型、距離、狀態、行政區），不要補充候選資料沒有的事。
+用使用者輸入的語言（中文一律用繁體中文）寫理由。
+只輸出 JSON：{"picks": [{"id": 數字, "reason": "理由"}]}`;
 
 export async function POST(request) {
-  // 擋掉其他網站的瀏覽器呼叫（非瀏覽器仍可偽造，所以 Groq 主控台要設用量上限）
-  if (request.headers.get("origin") !== ORIGIN) return json({ error: "forbidden" }, 403);
-  if (!KEY) return json({ error: "not configured" }, 503);
-
-  let message;
-  try {
-    ({ message } = await request.json());
-  } catch {
-    return json({ error: "bad request" }, 400);
-  }
+  const body = await readBody(request);
+  if (!body) return json({ error: "forbidden" }, 403);
+  const { message, candidates } = body;
   if (typeof message !== "string" || !message.trim() || message.length > 300) return json({ error: "bad request" }, 400);
 
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${KEY}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      model: process.env.GROQ_MODEL ?? "openai/gpt-oss-20b",
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: message.trim() },
-      ],
-      response_format: { type: "json_object" },
-      max_tokens: 1000, // 推理模型的思考也算在內
-      reasoning_effort: "low",
-      temperature: 0.2,
-    }),
-    signal: AbortSignal.timeout(10000),
-  }).catch((e) => (console.error("groq fetch", e.name), null));
-  if (!res?.ok) {
-    if (res) console.error("groq", res.status, (await res.text()).slice(0, 300));
-    return json({ error: "upstream" }, 502);
+  if (candidates !== undefined) {
+    if (!Array.isArray(candidates) || candidates.length === 0 || candidates.length > 10) return json({ error: "bad request" }, 400);
+    // 只把需要的欄位送給模型，字串截短
+    const list = candidates.map((c) => ({
+      id: Number(c?.id),
+      name: String(c?.name ?? "").slice(0, 60),
+      type: String(c?.type_label ?? "").slice(0, 30),
+      distance_m: Math.round(Number(c?.distance_m) || 0),
+      status: String(c?.status_label ?? "").slice(0, 10),
+      district: String(c?.district ?? "").slice(0, 10),
+    }));
+    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}\n候選：${JSON.stringify(list)}`);
+    if (!out) return json({ error: "upstream" }, 502);
+    const ids = new Set(list.map((c) => c.id));
+    const picks = (Array.isArray(out.picks) ? out.picks : [])
+      .filter((p) => ids.has(Number(p?.id)))
+      .slice(0, 3)
+      .map((p) => ({ id: Number(p.id), reason: typeof p.reason === "string" ? p.reason.slice(0, 120) : "" }));
+    return json({ picks });
   }
 
-  try {
-    const data = await res.json();
-    const out = JSON.parse(data.choices[0].message.content);
-    const types = (Array.isArray(out.types) ? out.types : []).filter((t) => t in TYPES).slice(0, 3);
-    const reply = typeof out.reply === "string" ? out.reply.slice(0, 200) : "";
-    return json({ types, reply });
-  } catch {
-    return json({ error: "upstream" }, 502);
-  }
+  const out = await groqJson(SYSTEM, message.trim());
+  if (!out) return json({ error: "upstream" }, 502);
+  const types = (Array.isArray(out.types) ? out.types : []).filter((t) => t in TYPES).slice(0, 3);
+  const reply = typeof out.reply === "string" ? out.reply.slice(0, 200) : "";
+  return json({ types, reply });
 }

@@ -6,8 +6,8 @@ import FacilityDetailPanel from "@/components/FacilityDetailPanel";
 import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
-import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatRadius } from "@/lib/format";
-import { understand } from "@/lib/intent";
+import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
+import { AI_ENABLED, recommend, understand, wheelchairRoute, type Pick, type WheelchairRoute } from "@/lib/intent";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
@@ -41,6 +41,12 @@ export default function HomePage() {
   const [started, setStarted] = useState(false);
   const [asking, setAsking] = useState(false);
   const [reply, setReply] = useState<string | null>(null);
+  const [question, setQuestion] = useState<string | null>(null);
+  const [picks, setPicks] = useState<Pick[]>([]);
+  const [nearest, setNearest] = useState<FacilitySummary | null>(null);
+  const [route, setRoute] = useState<WheelchairRoute | null>(null);
+  const [routing, setRouting] = useState(false);
+  const [routeMsg, setRouteMsg] = useState<string | null>(null);
 
   // ---- 篩選與搜尋中心 ----
   const [types, setTypes] = useState<FacilityType[]>([]);
@@ -120,6 +126,26 @@ export default function HomePage() {
     return () => ac.abort();
   }, [overview, types, radius, center, reloadKey]);
 
+  // 從問句進來時，請 Groq 從最近的 10 筆挑推薦
+  useEffect(() => {
+    setPicks([]);
+    if (!question || loading || items.length === 0) return;
+    const ac = new AbortController();
+    recommend(question, items.slice(0, 10), ac.signal).then((p) => !ac.signal.aborted && setPicks(p));
+    return () => ac.abort();
+  }, [question, items, loading]);
+
+  // 半徑內沒有時，找全市最近的一筆
+  useEffect(() => {
+    setNearest(null);
+    if (loading || error || items.length > 0 || types.length === 0 || !overview) return;
+    const ac = new AbortController();
+    fetchNearby(center, Infinity, types, ac.signal)
+      .then((n) => setNearest(n.items[0] ?? null))
+      .catch(() => {});
+    return () => ac.abort();
+  }, [loading, error, items, types, center, overview]);
+
   // 地圖點位：只跟類型有關，移動地圖不重抓
   useEffect(() => {
     if (!overview) return;
@@ -164,6 +190,8 @@ export default function HomePage() {
       const ac = new AbortController();
       detailAbort.current = ac;
       setDetailError(null);
+      setRoute(null);
+      setRouteMsg(null);
       setSelectingId(id);
       // 距離一律以搜尋中心計算，和清單一致
       fetchFacility(id, center, ac.signal)
@@ -183,6 +211,8 @@ export default function HomePage() {
 
   const backToList = useCallback(() => {
     setSelected(null);
+    setRoute(null);
+    setRouteMsg(null);
     requestAnimationFrame(() => {
       const btn = document.querySelector<HTMLButtonElement>(`[data-facility-id="${lastSelectedId}"]`);
       (btn ?? listHeading.current)?.focus();
@@ -212,6 +242,7 @@ export default function HomePage() {
   const pick = (t: FacilityType) => {
     setTypes([t]);
     setReply(null);
+    setQuestion(null);
     setSelected(null);
     setFiltersOpen(false);
     setStarted(true);
@@ -219,6 +250,7 @@ export default function HomePage() {
 
   const ask = (text: string) => {
     setAsking(true);
+    setQuestion(text);
     understand(text, categories.map((c) => c.key as FacilityType), labelByType)
       .then((r) => {
         setReply(r.reply);
@@ -246,6 +278,15 @@ export default function HomePage() {
       <p className="surface-gradient flex h-dvh items-center justify-center text-ink-soft">資料載入中…</p>
     );
   }
+
+  const planRoute = (to: LatLng) => {
+    setRouting(true);
+    setRouteMsg(null);
+    wheelchairRoute(center, to)
+      .then(setRoute)
+      .catch((e: Error) => setRouteMsg(e.message))
+      .finally(() => setRouting(false));
+  };
 
   const centerText =
     loc.kind === "gps"
@@ -306,11 +347,78 @@ export default function HomePage() {
           ) : !overview ? (
             <p className="px-4 py-3 text-ink-soft">資料載入中…</p>
           ) : selected ? (
-            <FacilityDetailPanel facility={selected} onBack={backToList} />
+            <FacilityDetailPanel facility={selected} onBack={backToList}>
+              <section className="card mt-4 p-4" aria-labelledby="route-h">
+                <h3 id="route-h" className="font-semibold">
+                  怎麼過去
+                </h3>
+                <p className="text-sm text-ink-soft">
+                  從搜尋中心出發，{formatDistance(selected.distance_m)}，{walkText(selected.distance_m)}（估算）。
+                </p>
+                {AI_ENABLED && (selected.distance_m ?? 0) <= 10000 && (
+                  <button type="button" className="btn-primary mt-2" disabled={routing} onClick={() => planRoute(selected)}>
+                    {routing ? "規劃中…" : "規劃輪椅路線"}
+                  </button>
+                )}
+                {routeMsg && (
+                  <p role="alert" className="mt-2 text-sm text-red-900">
+                    {routeMsg}
+                  </p>
+                )}
+                {route && (
+                  <div className="mt-3">
+                    <p role="status" className="font-semibold">
+                      輪椅路線 {formatDistance(route.distance_m).replace("直線 ", "")}・約 {Math.max(1, Math.round(route.duration_s / 60))} 分鐘
+                    </p>
+                    <p className="text-sm text-ink-soft">路線避開階梯，已畫在地圖上；路段資料可能不完整，請以現場為準。</p>
+                    <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
+                      {route.steps.map((st, i) => (
+                        <li key={i}>
+                          {st.instruction}
+                          {st.distance_m > 0 && <span className="text-ink-soft">（{st.distance_m} 公尺）</span>}
+                        </li>
+                      ))}
+                    </ol>
+                  </div>
+                )}
+                {(selected.distance_m ?? 0) > 1500 && (
+                  <>
+                    <a href={transitUrl(center, selected)} target="_blank" rel="noopener noreferrer" className="btn-quiet mt-3">
+                      搭大眾運輸怎麼去（Google 地圖，另開視窗）
+                    </a>
+                    <p className="mt-1 text-sm text-ink-soft">距離較遠，建議搭車。大眾運輸路線不一定都有電梯，可先查看「捷運車站無障礙設施」。</p>
+                  </>
+                )}
+              </section>
+            </FacilityDetailPanel>
           ) : (
             <>
               {reply && (
                 <p className="mx-4 mt-3 rounded-xl border border-line bg-mist px-4 py-3 text-ink">{reply}</p>
+              )}
+              {picks.length > 0 && (
+                <section aria-labelledby="picks-h" className="card mx-4 mt-3 p-4">
+                  <h2 id="picks-h" className="font-semibold">
+                    推薦給你
+                  </h2>
+                  <ol className="mt-1 divide-y divide-line">
+                    {picks.map((p) => {
+                      const f = items.find((i) => i.id === p.id);
+                      return (
+                        f && (
+                          <li key={p.id}>
+                            <button type="button" onClick={() => select(f.id)} className="min-h-11 w-full py-2 text-left hover:bg-mist">
+                              <span className="block font-semibold">{f.name}</span>
+                              <span className="block text-sm text-ink-soft">
+                                {p.reason}・{walkText(f.distance_m)}
+                              </span>
+                            </button>
+                          </li>
+                        )
+                      );
+                    })}
+                  </ol>
+                </section>
               )}
               <div className="space-y-2 border-b border-line px-4 py-3">
                 <div className="flex flex-wrap gap-2">
@@ -403,7 +511,18 @@ export default function HomePage() {
                     </button>
                   </div>
                 )}
-                {!loading && !error && items.length === 0 && (
+                {nearest && (
+                  <div className="card mx-4 my-2 p-4">
+                    <p>
+                      {formatRadius(radius)}內沒有找到。最近的是 <strong>{nearest.name}</strong>（{nearest.type_label}），
+                      {formatDistance(nearest.distance_m)}，{walkText(nearest.distance_m)}。
+                    </p>
+                    <button type="button" className="btn-quiet mt-2" onClick={() => select(nearest.id)}>
+                      看怎麼過去
+                    </button>
+                  </div>
+                )}
+                {!loading && !error && items.length === 0 && !nearest && (
                   <p className="px-4 py-2 text-ink-soft">
                     {types.length === 0
                       ? "請至少選一種設施類型。"
@@ -437,6 +556,7 @@ export default function HomePage() {
             focusPoint={focusPoint}
             onSelect={select}
             onCenterChange={setPendingCenter}
+            route={selected ? (route?.geometry ?? null) : null}
           />
         </section>
       </div>

@@ -65,3 +65,63 @@ export async function understand(
     by: "keyword",
   };
 }
+
+export const AI_ENABLED = Boolean(ENDPOINT);
+
+export interface Pick {
+  id: number;
+  reason: string;
+}
+
+/** 從本站算好的附近設施（最多 10 個）請 Groq 挑推薦；沒設定或失敗回空陣列 */
+export async function recommend(
+  question: string,
+  candidates: { id: number; name: string; type_label: string; distance_m: number | null; status_label: string; district: string | null }[],
+  signal?: AbortSignal,
+): Promise<Pick[]> {
+  if (!ENDPOINT || candidates.length === 0) return [];
+  try {
+    const res = await fetch(ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message: question.slice(0, 300), candidates: candidates.slice(0, 10) }),
+      signal: signal ?? AbortSignal.timeout(20000),
+    });
+    if (!res.ok) return [];
+    const body = (await res.json()) as { picks?: Pick[] };
+    const ids = new Set(candidates.map((c) => c.id));
+    return (body.picks ?? []).filter((p) => ids.has(p.id));
+  } catch {
+    return [];
+  }
+}
+
+export interface WheelchairRoute {
+  geometry: GeoJSON.LineString;
+  distance_m: number;
+  duration_s: number;
+  steps: { instruction: string; distance_m: number }[];
+}
+
+const ROUTE_ERRORS: Record<string, string> = {
+  "no route": "找不到可以讓輪椅通行的路線，附近可能缺少無障礙路段資料。",
+  "too far": "距離超過 10 公里，請先移動搜尋中心或改用大眾運輸。",
+};
+
+/** 輪椅路線；失敗時丟出可以直接顯示的中文訊息 */
+export async function wheelchairRoute(from: { lat: number; lng: number }, to: { lat: number; lng: number }): Promise<WheelchairRoute> {
+  let res: Response;
+  try {
+    res = await fetch(ENDPOINT.replace(/\/ask$/, "/route"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from, to }),
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new Error("目前無法規劃路線，請檢查網路後再試。");
+  }
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(ROUTE_ERRORS[body.error] ?? "目前無法規劃路線，請稍後再試。");
+  return body as WheelchairRoute;
+}

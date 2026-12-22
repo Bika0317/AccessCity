@@ -61,6 +61,17 @@ export function formatDistance(m: number | null): string {
   return `直線 ${(m / 1000).toFixed(1)} 公里`;
 }
 
+// shortcut: 直線距離 ×1.3 估實際路程、每分鐘 67 公尺（時速 4 公里），輪椅或長者可能更慢；有輪椅路線時以路線時間為準
+export function walkText(m: number | null): string {
+  if (m === null) return "";
+  const min = Math.max(1, Math.round((m * 1.3) / 67));
+  return min > 60 ? "步行超過 1 小時" : `步行約 ${min} 分鐘`;
+}
+
+export function transitUrl(from: { lat: number; lng: number }, to: { lat: number; lng: number }): string {
+  return `https://www.google.com/maps/dir/?api=1&origin=${from.lat},${from.lng}&destination=${to.lat},${to.lng}&travelmode=transit`;
+}
+
 export function formatRadius(r: number): string {
   return r < 1000 ? `${r} 公尺` : `${r / 1000} 公里`;
 }
