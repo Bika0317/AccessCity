@@ -149,3 +149,19 @@ test("繞開施工若多走太多就不繞，回報少繞了多少", async () =>
   assert.equal(no.skipped_detour_m, 4900);
   assert.equal(no.distance_m, 300);
 });
+
+test("Groq 被限流時等候後重試一次", async () => {
+  const { groqJson } = await import("./api/_lib.js");
+  let n = 0;
+  globalThis.fetch = async () => {
+    n++;
+    if (n === 1) return new Response('{"error":{"message":"Please try again in 0.1s."}}', { status: 429 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"ok":1}' } }] }));
+  };
+  assert.deepEqual(await groqJson("s", "u"), { ok: 1 });
+  assert.equal(n, 2);
+  n = 0;
+  globalThis.fetch = async () => (n++, new Response('{"error":{"message":"Please try again in 30s."}}', { status: 429 }));
+  assert.equal(await groqJson("s", "u"), null); // 要等太久就放棄
+  assert.equal(n, 1);
+});

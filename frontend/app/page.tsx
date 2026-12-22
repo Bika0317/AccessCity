@@ -44,6 +44,7 @@ export default function HomePage() {
   const [reply, setReply] = useState<string | null>(null);
   const [question, setQuestion] = useState<string | null>(null);
   const [picks, setPicks] = useState<Pick[]>([]);
+  const [picksByAI, setPicksByAI] = useState(true);
   const [walks, setWalks] = useState<Record<number, Walk>>({});
   const [construction, setConstruction] = useState<ConstructionCollection | null>(null);
   const [nearest, setNearest] = useState<FacilitySummary | null>(null);
@@ -146,13 +147,18 @@ export default function HomePage() {
     };
   }, []);
 
-  // 從問句進來時，請 Groq 從最近的 10 筆挑推薦
+  // 從問句進來時，請 Groq 從最近的 10 筆挑推薦；每個問題只問一次（Groq 免費方案每分鐘 10 次）。
+  // Groq 忙碌或失敗時改列最近 3 筆，並標明是依距離。
+  const recommendedFor = useRef<string | null>(null);
   useEffect(() => {
-    setPicks([]);
-    if (!question || loading || items.length === 0) return;
-    const ac = new AbortController();
-    recommend(question, items.slice(0, 10), ac.signal).then((p) => !ac.signal.aborted && setPicks(p));
-    return () => ac.abort();
+    if (!question || loading || items.length === 0 || recommendedFor.current === question) return;
+    recommendedFor.current = question;
+    const near = items.slice(0, 10);
+    recommend(question, near).then((p) => {
+      if (recommendedFor.current !== question) return; // 已經換了問題
+      setPicksByAI(p.length > 0);
+      setPicks(p.length ? p : near.slice(0, 3).map((f) => ({ id: f.id, reason: "離搜尋中心最近" })));
+    });
   }, [question, items, loading]);
 
   // 依實際步行道路算最近 25 筆（加上「最近一處」）的時間
@@ -273,6 +279,7 @@ export default function HomePage() {
     setTypes([t]);
     setReply(null);
     setQuestion(null);
+    setPicks([]);
     setSelected(null);
     setFiltersOpen(false);
     setStarted(true);
@@ -281,6 +288,8 @@ export default function HomePage() {
   const ask = (text: string) => {
     setAsking(true);
     setQuestion(text);
+    setPicks([]);
+    recommendedFor.current = null;
     understand(text, categories.map((c) => c.key as FacilityType), labelByType)
       .then((r) => {
         setReply(r.reply);
@@ -484,6 +493,7 @@ export default function HomePage() {
                   <h2 id="picks-h" className="font-semibold">
                     推薦給你
                   </h2>
+                  {!picksByAI && <p className="text-sm text-ink-soft">AI 暫時忙碌，先依距離列出最近的地點。</p>}
                   <ol className="mt-1 divide-y divide-line">
                     {picks.map((p) => {
                       const f = items.find((i) => i.id === p.id);

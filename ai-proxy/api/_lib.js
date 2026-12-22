@@ -35,7 +35,10 @@ export async function readBody(request) {
 export async function groqJson(system, user) {
   const key = process.env.GROQ_API_KEY ?? process.env.groq;
   if (!key) return null;
-  const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+  // 免費方案每分鐘只有 10 次；被限流（429）且要等的時間不長，就等完重試一次
+  let res = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+  res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -51,6 +54,13 @@ export async function groqJson(system, user) {
     }),
     signal: AbortSignal.timeout(15000),
   }).catch((e) => (console.error("groq fetch", e.name), null));
+  if (res?.status !== 429 || attempt > 0) break;
+  const text = await res.text();
+  const wait = Number(res.headers.get("retry-after") ?? /try again in ([\d.]+)s/.exec(text)?.[1] ?? NaN);
+  console.error("groq 429, wait", wait);
+  if (!(wait <= 8)) return null;
+  await new Promise((r) => setTimeout(r, wait * 1000 + 200));
+  }
   if (!res?.ok) {
     if (res) console.error("groq", res.status, (await res.text()).slice(0, 300));
     return null;
