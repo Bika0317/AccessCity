@@ -26,7 +26,12 @@ const SYSTEM = `你是臺北市無障礙設施查詢網站的助理。使用者�
 從下列設施類型中挑出最相關的 1～3 個（只能用這些代碼）：
 ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 用繁體中文寫一句不超過 40 字的親切回覆，說明幫他找哪些設施。不要提供任何地址、店名或你不確定的資訊。
-若內容與找設施無關，types 回空陣列，reply 請他描述想找的設施。
+使用者常描述處境而不是設施名稱，請推論他需要的設施，例如：
+- 「阿嬤腳不方便要出門」→ accessible_ramp、accessible_elevator、accessible_toilet
+- 「有人昏倒了」→ aed
+- 「帶寶寶出門」→ family_toilet
+- 「好渴」→ drinking_fountain、water_refill
+只有內容完全與出門、身體需求、找地方無關時（例如問天氣、聊天），types 才回空陣列，並請他描述想找的設施。
 只輸出 JSON：{"types": ["代碼"], "reply": "一句話"}`;
 
 const KEY = process.env.GROQ_API_KEY ?? process.env.groq;
