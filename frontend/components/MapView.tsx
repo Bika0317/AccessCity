@@ -29,6 +29,7 @@ interface Props {
   onSelect: (id: number) => void;
   onCenterChange: (c: LatLng) => void;
   route?: GeoJSON.LineString | null; // 輪椅路線
+  construction?: GeoJSON.FeatureCollection | null; // 今日施工
 }
 
 const typeColorExpr = [
@@ -55,6 +56,7 @@ export default function MapView({
   onSelect,
   onCenterChange,
   route = null,
+  construction = null,
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
@@ -103,6 +105,29 @@ export default function MapView({
           source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
           paint: { "line-color": "#1c2430", "line-width": 6, "line-opacity": 0.85 },
+        });
+        // 施工範圍：橘色，面、線、點三種幾何都畫
+        m.addSource("construction", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        m.addLayer({
+          id: "construction-fill",
+          type: "fill",
+          source: "construction",
+          filter: ["==", ["geometry-type"], "Polygon"],
+          paint: { "fill-color": "#ea580c", "fill-opacity": 0.3 },
+        });
+        m.addLayer({
+          id: "construction-line",
+          type: "line",
+          source: "construction",
+          filter: ["!=", ["geometry-type"], "Point"],
+          paint: { "line-color": "#ea580c", "line-width": 4, "line-dasharray": [2, 1] },
+        });
+        m.addLayer({
+          id: "construction-point",
+          type: "circle",
+          source: "construction",
+          filter: ["==", ["geometry-type"], "Point"],
+          paint: { "circle-color": "#ea580c", "circle-radius": 6, "circle-stroke-color": "#fff", "circle-stroke-width": 2 },
         });
         m.addSource("facilities", {
           type: "geojson",
@@ -209,6 +234,12 @@ export default function MapView({
     if (!ready || !map || !data) return;
     (map.getSource("facilities") as GeoJSONSource | undefined)?.setData(data);
   }, [data, ready]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource("construction") as GeoJSONSource | undefined)?.setData(construction ?? { type: "FeatureCollection", features: [] });
+  }, [construction, ready]);
 
   useEffect(() => {
     const map = mapRef.current;

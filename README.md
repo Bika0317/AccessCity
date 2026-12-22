@@ -61,6 +61,8 @@ GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一�
 - **推薦**：網站把最近 10 筆設施交給 Groq，Groq 只能從中挑 1～3 筆，並附上理由。理由用使用者輸入的語言撰寫。
 - **輪椅路線** `/api/route`：使用 OpenRouteService 的 wheelchair 路線（避開階梯），需要在 Vercel 設定 `ORS_API_KEY`（openrouteservice.org 可免費申請）。只規劃 10 公里以內的路線；超過 1.5 公里時，另外提供 Google 地圖大眾運輸導航連結。
 
+**今日施工** `/api/construction`：代抓[臺北市今日施工](https://data.gov.tw/dataset/145619)（市府約每 10 分鐘更新，中繼站快取 10 分鐘），把 TWD97 座標轉成經緯度，並拿掉包商的人名與電話。施工範圍在地圖上以橘色顯示；設施頁會列出 150 公尺內的施工；路線經過施工路段時會提醒。
+
 清單上的步行時間：`/api/walk` 會用 OpenRouteService 依實際步行道路，算出最近 25 筆的距離與時間。路線服務未設定或失敗時，才改用直線距離 ×1.3、時速 4 公里估算，並在數字旁標「估」。
 
 中繼站只接受 `ALLOWED_ORIGIN`（預設 `https://bika0317.github.io`）來的瀏覽器呼叫，每句最多 300 字。

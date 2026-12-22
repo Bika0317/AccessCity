@@ -66,3 +66,28 @@ test("輪椅路線找不到時退回一般步行，並標明 wheelchair: false",
   assert.equal(body.wheelchair, false);
   assert.equal(body.distance_m, 500);
 });
+
+test("施工：TWD97 轉經緯度誤差小於 1 公尺（對照 pyproj），且不輸出包商人名電話", async () => {
+  const { twd97ToWgs84, toFeature } = await import("./api/construction.js");
+  // 臺北市無障礙停車場原始 TWD97 與 pyproj 轉出的結果
+  for (const [e, n, lng, lat] of [
+    [302485.636, 2775299.133, 121.5203228, 25.0850517],
+    [300730.467, 2775818.774, 121.5029425, 25.0898029],
+  ]) {
+    const [a, b] = twd97ToWgs84(e, n);
+    assert.ok(Math.abs(a - lng) * 101000 < 1 && Math.abs(b - lat) * 111000 < 1);
+  }
+  const f = toFeature({
+    properties: {
+      Ac_no: "1", AppMode: "4", X: "302485.636", Y: "2775299.133", Cb_Da: "115/12/11", Ce_Da: "116/1/3",
+      Tc_Ma: "蔡ＯＯ", Tc_Tl: "0912000000", IsBlock: "是", Positions_type: "MultiLineString",
+      Positions: [[[302485.636, 2775299.133], [302538.164, 2776912.616]]],
+    },
+  });
+  assert.equal(f.properties.kind, "搶修");
+  assert.equal(f.properties.start, "2026-12-11");
+  assert.equal(f.properties.end, "2027-01-03");
+  assert.equal(f.properties.blocks, true);
+  assert.equal(f.geometry.type, "MultiLineString");
+  assert.ok(!JSON.stringify(f).includes("0912") && !JSON.stringify(f).includes("蔡"));
+});

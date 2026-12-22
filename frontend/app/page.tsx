@@ -7,6 +7,7 @@ import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
+import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
 import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
@@ -44,6 +45,7 @@ export default function HomePage() {
   const [question, setQuestion] = useState<string | null>(null);
   const [picks, setPicks] = useState<Pick[]>([]);
   const [walks, setWalks] = useState<Record<number, Walk>>({});
+  const [construction, setConstruction] = useState<ConstructionCollection | null>(null);
   const [nearest, setNearest] = useState<FacilitySummary | null>(null);
   const [route, setRoute] = useState<WheelchairRoute | null>(null);
   const [routing, setRouting] = useState(false);
@@ -126,6 +128,18 @@ export default function HomePage() {
       });
     return () => ac.abort();
   }, [overview, types, radius, center, reloadKey]);
+
+  // 今日施工：開網頁時抓一次，之後每 10 分鐘更新（跟市府資料同步頻率）
+  useEffect(() => {
+    const ac = new AbortController();
+    const load = () => fetchConstruction(ac.signal).then((c) => c && setConstruction(c));
+    load();
+    const timer = setInterval(load, 10 * 60 * 1000);
+    return () => {
+      ac.abort();
+      clearInterval(timer);
+    };
+  }, []);
 
   // 從問句進來時，請 Groq 從最近的 10 筆挑推薦
   useEffect(() => {
@@ -363,6 +377,29 @@ export default function HomePage() {
                 <h3 id="route-h" className="font-semibold">
                   怎麼過去
                 </h3>
+                {(() => {
+                  const near = constructionNear([selected.lng, selected.lat], construction);
+                  return (
+                    near.length > 0 && (
+                      <div className="mt-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-sm text-orange-950">
+                        <p className="font-semibold">附近 150 公尺內有 {near.length} 處施工</p>
+                        <ul className="mt-1 space-y-1">
+                          {near.slice(0, 3).map(({ f, d }) => (
+                            <li key={f.properties.id}>
+                              約 {Math.round(d)} 公尺：{f.properties.kind}
+                              {f.properties.item ? `（${f.properties.item}）` : ""}
+                              {f.properties.blocks ? "・封閉道路" : ""}
+                              <span className="block text-orange-900/80">
+                                {f.properties.addr}
+                                {f.properties.end ? `，預計到 ${f.properties.end}` : ""}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )
+                  );
+                })()}
                 <p className="text-sm text-ink-soft">
                   從搜尋中心出發，{walkText(selected.distance_m, walks[selected.id])}（{formatDistance(selected.distance_m)}）。
                 </p>
@@ -387,6 +424,21 @@ export default function HomePage() {
                         ? "路線避開階梯，已畫在地圖上；路段資料可能不完整，請以現場為準。"
                         : "這一帶的輪椅通行資料不足，以下是一般步行路線，途中可能有階梯或高低差，請留意。"}
                     </p>
+                    {(() => {
+                      const hits = constructionOnRoute(route.geometry, construction);
+                      return (
+                        hits.length > 0 && (
+                          <p className="mt-2 rounded-xl border border-orange-300 bg-orange-50 px-3 py-2 text-sm text-orange-950">
+                            路線經過 {hits.length} 處施工路段（地圖上橘色虛線）：
+                            {hits
+                              .slice(0, 3)
+                              .map((h) => h.properties.addr ?? h.properties.kind)
+                              .join("；")}
+                            。經過時請留意圍籬與改道。
+                          </p>
+                        )
+                      );
+                    })()}
                     <ol className="mt-2 list-decimal space-y-1 pl-5 text-sm">
                       {route.steps.map((st, i) => (
                         <li key={i}>
@@ -573,6 +625,7 @@ export default function HomePage() {
             onSelect={select}
             onCenterChange={setPendingCenter}
             route={selected ? (route?.geometry ?? null) : null}
+            construction={construction}
           />
         </section>
       </div>
