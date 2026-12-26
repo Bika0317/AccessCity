@@ -3,14 +3,14 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FacilityDetailPanel from "@/components/FacilityDetailPanel";
-import FacilityList from "@/components/FacilityList";
+import FacilityList, { FitBadges } from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import ModePicker from "@/components/ModePicker";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
-import { FIT_STYLE, TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
+import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
 import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
 import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
-import { FIT_LABEL, evaluate, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
+import { FIT_LABEL, evaluate, isPersonalized, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
@@ -58,7 +58,7 @@ export default function HomePage() {
   // ---- 個人化模式（記在瀏覽器裡）----
   const [saved, setSaved] = useState<SavedMode>({ mode: "general", customNeeds: [] });
   const mode = useMemo(() => resolveMode(saved.mode, saved.customNeeds), [saved]);
-  const personalized = mode.needs.length > 0;
+  const personalized = isPersonalized(mode);
   const tierOf = useMemo(() => (personalized ? (f: FacilityDetail) => tier(f, mode) : undefined), [personalized, mode]);
 
   // ---- 篩選與搜尋中心 ----
@@ -179,7 +179,7 @@ export default function HomePage() {
     const candidates = near.map((f, i) => ({
       ...f,
       fit: evals[i].fit === "none" ? undefined : FIT_LABEL[evals[i].fit],
-      fit_note: evals[i].summary || undefined,
+      fit_note: [evals[i].summary, evals[i].highlight && `無障礙：${evals[i].highlight}`].filter(Boolean).join("；") || undefined,
     }));
     recommend(question, candidates, undefined, personalized ? { key: mode.key, label: mode.label } : undefined).then((p) => {
       if (recommendedFor.current !== key) return; // 已經換了問題或模式
@@ -187,7 +187,12 @@ export default function HomePage() {
       setPicks(
         p.length
           ? p
-          : near.slice(0, 3).map((f, i) => ({ id: f.id, reason: personalized ? `${evals[i].summary}，依需求與距離排序` : "離搜尋中心最近" })),
+          : near.slice(0, 3).map((f, i) => ({
+              id: f.id,
+              reason: personalized
+                ? `${[evals[i].summary, evals[i].highlight && `無障礙：${evals[i].highlight}`].filter(Boolean).join("，") || "離搜尋中心最近"}，依需求與距離排序`
+                : "離搜尋中心最近",
+            })),
       );
     });
   }, [question, items, loading, mode, personalized]);
@@ -583,11 +588,7 @@ export default function HomePage() {
                                 {p.reason}・{walkText(f.distance_m, walks[f.id])}
                               </span>
                               {/* 網站自己依原始資料算的判定，不只靠模型的理由 */}
-                              {evaluations?.[f.id] && evaluations[f.id].fit !== "none" && (
-                                <span className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-sm ${FIT_STYLE[evaluations[f.id].fit]}`}>
-                                  {evaluations[f.id].summary}
-                                </span>
-                              )}
+                              {evaluations?.[f.id] && <FitBadges e={evaluations[f.id]} className="mt-1" />}
                             </button>
                           </li>
                         )

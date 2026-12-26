@@ -68,7 +68,7 @@ test("缺欄位一律資料不足，不當成符合", () => {
   const fountain = evaluate(f(FOUNTAIN), MODES.wheelchair);
   assert.equal(fountain.fit, "none");
   assert.equal(fountain.checks.length, 0);
-  assert.equal(tier({ ...f(FOUNTAIN) }, MODES.wheelchair), 1);
+  assert.ok(tier(f(FOUNTAIN), MODES.wheelchair) > tier(f(ACC_TOILET), MODES.wheelchair));
   // 捷運站完全沒有無障礙欄位
   const bare = evaluate(f(base("mrt_station", "x")), MODES.wheelchair);
   assert.equal(bare.fit, "unknown");
@@ -98,6 +98,22 @@ test("導盲磚文字：明確的「無」照字面，路線文字含「無障�
 test("停車場沒有電梯不判不符合（可能是平面停車場）", () => {
   const e = evaluate(f(base("accessible_parking", "平面", { disabled_car_spaces: 2 }, { elevator: false, accessible_toilet: true })), MODES.wheelchair);
   assert.equal(e.fit, "unknown");
+});
+
+test("高齡：無障礙廁所是加分項，特別標出並排前面；一般公廁不標不符合", () => {
+  const acc = evaluate(f(ACC_TOILET), MODES.elderly);
+  assert.equal(acc.highlight, "無障礙廁座 1 間");
+  assert.equal(acc.checks[0].prefer, true);
+  const pub = evaluate(f(PUB_TOILET), MODES.elderly);
+  assert.notEqual(pub.fit, "mismatch");
+  assert.equal(pub.summary, "");
+  assert.equal(pub.highlight, "");
+  // 捷運站：免走樓梯符合，再加上站內無障礙廁所
+  const mrt = evaluate(f(MRT), MODES.elderly);
+  assert.equal(mrt.fit, "match");
+  assert.match(mrt.highlight, /無障礙廁所：非付費區/);
+  // 排序：無障礙廁所（較遠）在一般公廁（較近）前面
+  assert.ok(tier(f(ACC_TOILET), MODES.elderly) < tier(f(PUB_TOILET), MODES.elderly));
 });
 
 test("嬰兒車：親子廁所有尿布臺符合；無障礙廁所親子廁座 0 → 不符合", () => {

@@ -85,7 +85,10 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, eva
             <dl className="mt-1 divide-y divide-line">
               {evaluation.checks.map((c) => (
                 <div key={c.need} className="grid grid-cols-[7.5rem_1fr] gap-2 py-1.5">
-                  <dt className="text-ink-soft">{c.label}</dt>
+                  <dt className="text-ink-soft">
+                    {c.label}
+                    {c.prefer && <span className="block text-sm">（加分項）</span>}
+                  </dt>
                   <dd className="break-words">
                     <strong>{VERDICT_LABEL[c.verdict]}</strong>
                     <span className="block text-sm text-ink-soft">{c.evidence}</span>
@@ -95,6 +98,9 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, eva
             </dl>
           ) : (
             <p className="mt-1 text-sm">這類設施沒有這個模式要判斷的項目。</p>
+          )}
+          {evaluation.checks.some((c) => c.prefer) && (
+            <p className="mt-1 text-sm text-ink-soft">「加分項」有的話會特別標出、排在前面；沒有也不算不符合。</p>
           )}
           <p className="mt-1 text-sm text-ink-soft">「資料不足」代表原始資料沒有這項或無法判定，不代表符合或不符合，請以現場為準。</p>
         </section>

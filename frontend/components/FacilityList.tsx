@@ -10,6 +10,17 @@ interface Props {
   evaluations?: Record<number, Evaluation>; // 個人化模式的判定；一般模式不傳
 }
 
+/** 個人化模式的標籤：必要需求的判定＋加分項（例如高齡模式的無障礙廁所）。文字本身就說明，不只靠顏色 */
+export function FitBadges({ e, className = "" }: { e: Evaluation; className?: string }) {
+  if (e.fit === "none" && !e.highlight) return null;
+  return (
+    <span className={`flex flex-wrap gap-2 text-sm ${className}`}>
+      {e.fit !== "none" && <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE[e.fit]}`}>{e.summary}</span>}
+      {e.highlight && <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE.match}`}>無障礙：{e.highlight}</span>}
+    </span>
+  );
+}
+
 export default function FacilityList({ items, selectedId, onSelect, walks = {}, evaluations }: Props) {
   return (
     <ol
@@ -40,11 +51,7 @@ export default function FacilityList({ items, selectedId, onSelect, walks = {}, 
               </span>
               <span className="mt-1 flex flex-wrap items-center gap-2 text-sm">
                 <span className={`rounded border px-1.5 py-0.5 ${STATUS_STYLE[f.status]}`}>{f.status_label}</span>
-                {evaluations?.[f.id] && evaluations[f.id].fit !== "none" && (
-                  <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE[evaluations[f.id].fit]}`}>
-                    {evaluations[f.id].summary}
-                  </span>
-                )}
+                {evaluations?.[f.id] && <FitBadges e={evaluations[f.id]} />}
                 {f.is_test_data && (
                   <span className="rounded border border-orange-700 bg-orange-50 px-1.5 py-0.5 text-orange-900">
                     測試資料

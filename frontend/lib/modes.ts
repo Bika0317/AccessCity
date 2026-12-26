@@ -14,12 +14,14 @@ export interface Check {
   label: string;
   verdict: Verdict;
   evidence: string; // 判定依據，直接顯示在資訊卡上
+  prefer?: boolean; // 加分項：有就特別標出，沒有不算不符合
 }
 
 export interface Evaluation {
   fit: Fit;
   checks: Check[];
-  summary: string; // 清單上的一句話
+  summary: string; // 清單上的一句話（只看必要需求）
+  highlight: string; // 加分項中「有」的依據，例如「無障礙廁座 1 間」；沒有就是空字串
 }
 
 export interface Need {
@@ -34,7 +36,8 @@ export interface Mode {
   label: string;
   short: string; // 清單標籤用，例如「符合輪椅需求」
   description: string;
-  needs: NeedKey[];
+  needs: NeedKey[]; // 必要需求：決定符合／資料不足／不符合
+  prefer?: NeedKey[]; // 加分項：有就特別標出並排在前面，沒有或資料不足不扣分、不標不符合
   types: FacilityType[]; // 切換到這個模式時勾選的設施類型
   radius?: number; // 建議的搜尋半徑；沒有就保留使用者原本的設定
   largeText?: boolean;
@@ -133,8 +136,10 @@ export const MODES: Record<ModeKey, Mode> = {
     key: "elderly",
     label: "高齡者",
     short: "高齡需求",
-    description: "優先近距離的廁所、電梯與休息點，字體放大，半徑 500 公尺",
-    needs: ["step_free", "accessible_toilet"],
+    description: "特別標出無障礙廁所與電梯並排在前面，一般公廁照常顯示；字體放大，半徑 500 公尺",
+    // 高齡者用一般公廁沒問題：無障礙廁所是加分，不是門檻（Bika 12/27 指定）
+    needs: ["step_free"],
+    prefer: ["accessible_toilet"],
     types: ["accessible_toilet", "public_toilet", "accessible_elevator", "mrt_station", "drinking_fountain", "park_entrance", "aed"],
     radius: 500,
     largeText: true,
@@ -353,26 +358,37 @@ function evaluateNeed(need: NeedKey, f: F): Check | null {
   }
 }
 
+/** 模式有沒有要判斷的項目（必要需求或加分項）；一般模式沒有 */
+export function isPersonalized(mode: Mode): boolean {
+  return mode.needs.length > 0 || (mode.prefer?.length ?? 0) > 0;
+}
+
 export function evaluate(f: F, mode: Mode): Evaluation {
-  if (mode.needs.length === 0) return { fit: "none", checks: [], summary: "" };
-  const checks = mode.needs.map((n) => evaluateNeed(n, f)).filter((c): c is Check => c !== null);
-  // 例如視障模式下的 AED：沒有要判斷的項目，不標「資料不足」以免誤會成缺資料
-  if (checks.length === 0) return { fit: "none", checks, summary: "" };
-  const no = checks.find((c) => c.verdict === "no");
-  if (no) return { fit: "mismatch", checks, summary: `不符合：${no.evidence}` };
-  const unknown = checks.filter((c) => c.verdict === "unknown");
-  if (unknown.length) return { fit: "unknown", checks, summary: `資料不足：${unknown.map((c) => c.label).join("、")}` };
-  return { fit: "match", checks, summary: `符合${mode.short}` };
+  const required = mode.needs.map((n) => evaluateNeed(n, f)).filter((c): c is Check => c !== null);
+  const preferred = (mode.prefer ?? [])
+    .map((n) => evaluateNeed(n, f))
+    .filter((c): c is Check => c !== null)
+    .map((c) => ({ ...c, prefer: true }));
+  const checks = [...required, ...preferred];
+  const highlight = preferred.filter((c) => c.verdict === "yes").map((c) => c.evidence).join("、");
+  // 例如視障模式下的 AED：沒有要判斷的必要項目，不標「資料不足」以免誤會成缺資料
+  if (required.length === 0) return { fit: "none", checks, summary: "", highlight };
+  const no = required.find((c) => c.verdict === "no");
+  if (no) return { fit: "mismatch", checks, summary: `不符合：${no.evidence}`, highlight };
+  const unknown = required.filter((c) => c.verdict === "unknown");
+  if (unknown.length) return { fit: "unknown", checks, summary: `資料不足：${unknown.map((c) => c.label).join("、")}`, highlight };
+  return { fit: "match", checks, summary: `符合${mode.short}`, highlight };
 }
 
 const UNUSABLE: FacilityStatus[] = ["abnormal", "maintenance", "suspended"];
 
-/** 排序級別：符合 → 資料不足 → 不符合 → 已知無法使用；同級再依距離 */
+/** 排序級別：符合 → 資料不足／不適用 → 不符合 → 已知無法使用；每級裡有加分項的在前，同級再依距離 */
 export function tier(f: F & { status: FacilityStatus }, mode: Mode): number {
-  if (UNUSABLE.includes(f.status)) return 3;
-  const fit = evaluate(f, mode).fit;
-  // 不適用（none）和資料不足同一級：排在確定符合的設施之後，再依距離
-  return fit === "mismatch" ? 2 : fit === "match" ? 0 : 1;
+  if (UNUSABLE.includes(f.status)) return 7;
+  const e = evaluate(f, mode);
+  // 不適用（none）和資料不足同一級：排在確定符合的設施之後；同一級裡有加分項的在前，再依距離
+  const base = e.fit === "mismatch" ? 2 : e.fit === "match" ? 0 : 1;
+  return base * 2 + (e.highlight ? 0 : 1);
 }
 
 export const FIT_LABEL: Record<Exclude<Fit, "none">, string> = {
