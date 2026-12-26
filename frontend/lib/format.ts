@@ -63,6 +63,13 @@ export const FIT_STYLE: Record<"match" | "unknown" | "mismatch" | "none", string
   none: "",
 };
 
+// 資料可信度；標籤文字寫出「高／中／低」與分數，不只靠顏色
+export const QUALITY_STYLE: Record<"high" | "medium" | "low", string> = {
+  high: "bg-green-50 text-green-900 border-green-700",
+  medium: "bg-white text-slate-800 border-slate-500",
+  low: "bg-amber-50 text-amber-900 border-amber-700",
+};
+
 export function formatDistance(m: number | null): string {
   if (m === null) return "";
   if (m < 1000) return `直線 ${Math.round(m)} 公尺`;

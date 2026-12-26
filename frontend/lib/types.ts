@@ -38,6 +38,7 @@ export interface SourceBrief {
   license: string;
   is_test_data: boolean;
   last_success_at: string | null;
+  update_frequency?: string | null; // 官方標示的更新頻率，例如「不定期更新」
 }
 
 export interface FacilityDetail extends FacilitySummary {

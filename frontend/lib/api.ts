@@ -1,5 +1,6 @@
 // 資料來源是網站內的靜態 JSON（GitHub Actions 每小時更新），沒有後端伺服器。
 // 對外函式維持原本的樣子，畫面元件不用改。
+import { recommendAlternatives, type AlternativesOptions } from "./alternatives";
 import { buildIndex, detail, geojson, nearby, overview, type Dataset, type Index, type SyncStatus } from "./data";
 import type { FacilityDetail, FacilityType, LatLng } from "./types";
 
@@ -62,4 +63,9 @@ export async function fetchFacility(id: number, from: LatLng | null, signal?: Ab
   const f = await query((index) => detail(index, id, from), signal);
   if (!f) throw new ApiError("找不到這個設施，資料可能剛更新過，請重新整理。", 404);
   return f;
+}
+
+/** 原設施不能用時，附近的替代設施（依需求、狀態、距離、資料品質排序） */
+export function fetchAlternatives(origin: FacilityDetail, opts: AlternativesOptions, signal?: AbortSignal) {
+  return query((index) => recommendAlternatives(index, origin, opts), signal);
 }

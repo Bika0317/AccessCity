@@ -3,18 +3,21 @@ import {
   ACCESSIBILITY_LABELS,
   EXTRA_LABELS,
   FIT_STYLE,
+  QUALITY_STYLE,
   STATUS_STYLE,
   formatDateTime,
   formatDistance,
   triState,
 } from "@/lib/format";
 import { FIT_LABEL, VERDICT_LABEL, type Evaluation } from "@/lib/modes";
+import { quality as scoreQuality } from "@/lib/quality";
 import type { FacilityDetail } from "@/lib/types";
 
 interface Props {
   facility: FacilityDetail;
   onBack: () => void;
   children?: React.ReactNode; // 例如輪椅路線
+  statusActions?: React.ReactNode; // 設施狀態下方：「這個不能用」與替代設施
   evaluation?: Evaluation; // 個人化模式的判定
   modeLabel?: string;
 }
@@ -28,12 +31,13 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function FacilityDetailPanel({ facility: f, onBack, children, evaluation, modeLabel }: Props) {
+export default function FacilityDetailPanel({ facility: f, onBack, children, statusActions, evaluation, modeLabel }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [f.id]);
 
   const extras = Object.entries(f.extra).filter(([, v]) => v !== null && v !== "");
   const access = Object.entries(f.accessibility);
+  const q = scoreQuality(f);
   const mapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${f.lat},${f.lng}`;
 
   return (
@@ -69,6 +73,34 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, eva
         )}
         {f.status_note && <p className="mt-1 text-sm text-ink-soft">{f.status_note}</p>}
         <p className="text-sm text-ink-soft">最後確認時間：{formatDateTime(f.status_checked_at)}</p>
+        {statusActions}
+      </section>
+
+      <section className="mt-3" aria-labelledby="quality-h">
+        <h3 id="quality-h" className="font-semibold">
+          資料可信度：
+          <span className={`ml-1 rounded border px-2 py-0.5 font-normal ${QUALITY_STYLE[q.level]}`}>
+            {q.label}（{q.score} 分）
+          </span>
+        </h3>
+        <p className="mt-1 text-sm text-ink">
+          這是「資料可不可信」的參考分數，不代表設備一定能用；能不能用請看上面的「設施狀態」。
+        </p>
+        <details className="mt-1">
+          <summary className="flex min-h-11 cursor-pointer items-center text-link">看評估依據</summary>
+          <dl className="divide-y divide-line">
+            {q.factors.map((x) => (
+              <div key={x.key} className="grid grid-cols-[7.5rem_1fr] gap-2 py-1.5">
+                <dt className="text-ink-soft">{x.label}</dt>
+                <dd className="break-words">
+                  <strong>{x.max > 0 ? `${x.points} / ${x.max} 分` : x.points < 0 ? `扣 ${-x.points} 分` : "不扣分"}</strong>
+                  <span className="block text-sm text-ink-soft">{x.evidence}</span>
+                </dd>
+              </div>
+            ))}
+          </dl>
+          <p className="mt-1 text-sm text-ink-soft">80 分以上為「高」、50 到 79 分為「中」、50 分以下為「低」。</p>
+        </details>
       </section>
 
       {evaluation && (

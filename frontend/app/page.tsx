@@ -2,15 +2,17 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AlternativesSection from "@/components/AlternativesSection";
 import FacilityDetailPanel from "@/components/FacilityDetailPanel";
 import FacilityList, { FitBadges } from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import ModePicker from "@/components/ModePicker";
-import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
+import { ApiError, fetchAlternatives, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
 import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
 import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
 import { FIT_LABEL, evaluate, isPersonalized, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
+import { isUnusable, type AlternativesResult } from "@/lib/alternatives";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
@@ -86,6 +88,14 @@ export default function HomePage() {
   const [detailError, setDetailError] = useState<string | null>(null);
   const [focusPoint, setFocusPoint] = useState<(LatLng & { key: number }) | null>(null);
   const detailAbort = useRef<AbortController | null>(null);
+
+  // ---- 替代設施：使用者按「這個不能用」，或官方狀態是異常／維修中／暫停使用時自動列出 ----
+  const [markedUnusable, setMarkedUnusable] = useState<number[]>([]); // 只記在這次瀏覽
+  const [altOpenId, setAltOpenId] = useState<number | null>(null);
+  const [alt, setAlt] = useState<AlternativesResult | null>(null);
+  const [altLoading, setAltLoading] = useState(false);
+  const [altError, setAltError] = useState<string | null>(null);
+  const [altFocus, setAltFocus] = useState(false);
   const mainRef = useRef<HTMLElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
 
@@ -148,6 +158,44 @@ export default function HomePage() {
       });
     return () => ac.abort();
   }, [overview, types, radius, center, reloadKey, tierOf]);
+
+  // 打開的設施官方已標示不能用：自動列出替代設施（日後接上捷運異常公告也會自動觸發）
+  useEffect(() => {
+    if (selected && isUnusable(selected)) {
+      setAltOpenId(selected.id);
+      setAltFocus(false);
+    }
+  }, [selected]);
+
+  const altOpen = !!selected && altOpenId === selected.id;
+  useEffect(() => {
+    if (!altOpen || !selected) {
+      setAlt(null);
+      setAltError(null);
+      return;
+    }
+    const ac = new AbortController();
+    setAltLoading(true);
+    setAltError(null);
+    fetchAlternatives(
+      selected,
+      { center, mode, excludeIds: markedUnusable.filter((id) => id !== selected.id) },
+      ac.signal,
+    )
+      .then((r) => {
+        setAlt(r);
+        setAnnounce(r.items.length ? `找到 ${r.items.length} 個替代設施，分數高的在前` : "附近沒有找到可替代的設施");
+      })
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        setAltError(errorText(e));
+        setAnnounce("替代設施查詢失敗");
+      })
+      .finally(() => {
+        if (!ac.signal.aborted) setAltLoading(false);
+      });
+    return () => ac.abort();
+  }, [altOpen, selected, center, mode, markedUnusable]);
 
   // 從首頁進到結果時把焦點移到清單區，鍵盤與螢幕報讀使用者才知道畫面換了
   useEffect(() => {
@@ -462,6 +510,33 @@ export default function HomePage() {
             <FacilityDetailPanel
               facility={selected}
               onBack={backToList}
+              statusActions={
+                <AlternativesSection
+                  facility={selected}
+                  autoReason={
+                    isUnusable(selected)
+                      ? `這個設施目前官方標示為「${selected.status_label}」，已自動列出附近可以替代的設施。`
+                      : null
+                  }
+                  open={altOpen}
+                  marked={markedUnusable.includes(selected.id)}
+                  loading={altLoading}
+                  error={altError}
+                  result={alt}
+                  focusOnResult={altFocus}
+                  onReport={() => {
+                    setMarkedUnusable((prev) => (prev.includes(selected.id) ? prev : [...prev, selected.id]));
+                    setAltFocus(true);
+                    setAltOpenId(selected.id);
+                  }}
+                  onUnmark={() => {
+                    setMarkedUnusable((prev) => prev.filter((id) => id !== selected.id));
+                    setAltOpenId(null);
+                    setAnnounce(`已取消標記「${selected.name}」不能用`);
+                  }}
+                  onSelect={select}
+                />
+              }
               evaluation={personalized ? evaluate(selected, mode) : undefined}
               modeLabel={mode.label}
             >

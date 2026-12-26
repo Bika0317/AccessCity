@@ -1,0 +1,183 @@
+// 資料品質評分：依資料本身算出可解釋的參考分數（0–100），每一項都附評估依據。
+// 這是「這筆資料可不可信」，不是「設施能不能用」：品質高不代表設備一定正常，畫面上兩者分開呈現。
+// 只用型別匯入，Node 可以直接跑這個檔的測試（node --test）。
+import type { FacilityDetail, FacilityType } from "./types";
+
+export type QualityKey = "source" | "freshness" | "completeness" | "official_status" | "checked" | "reports";
+export type QualityLevel = "high" | "medium" | "low";
+
+export interface QualityFactor {
+  key: QualityKey;
+  label: string;
+  points: number; // 這一項拿到的分數；市民回報是扣分項，為 0 或負數
+  max: number; // 這一項的滿分；扣分項為 0
+  evidence: string; // 直接顯示在資訊卡上的評估依據
+}
+
+export interface Quality {
+  score: number; // 0–100，整數
+  level: QualityLevel;
+  label: string; // 「高／中／低」
+  factors: QualityFactor[];
+}
+
+type F = Pick<
+  FacilityDetail,
+  "type" | "address" | "district" | "opening_hours" | "managing_unit" | "phone" | "accessibility" | "extra" | "status" | "status_checked_at" | "is_test_data" | "source"
+>;
+
+export interface QualityContext {
+  now?: Date; // 測試用；預設現在時間
+  pendingReports?: number; // 尚未確認的市民異常回報數；回報功能上線前一律 0
+}
+
+/** 各項滿分：合計 100。市民回報是扣分項（每筆 -5，最多 -15） */
+export const QUALITY_MAX: Record<Exclude<QualityKey, "reports">, number> = {
+  source: 25,
+  freshness: 20,
+  completeness: 30,
+  official_status: 15,
+  checked: 10,
+};
+const REPORT_PENALTY = 5;
+const REPORT_PENALTY_MAX = 15;
+
+export const QUALITY_LEVEL_LABEL: Record<QualityLevel, string> = { high: "高", medium: "中", low: "低" };
+
+/**
+ * 80 分以上「高」、50–79「中」、50 以下「低」。
+ * 沒有官方狀態與查核紀錄時最高 75 分：只有欄位齊全、不知道現況的資料不算「高」。
+ */
+export function qualityLevel(score: number): QualityLevel {
+  return score >= 80 ? "high" : score >= 50 ? "medium" : "low";
+}
+
+// ---------- 欄位完整度 ----------
+
+type Field =
+  | { kind: "top"; key: "address" | "district" | "opening_hours" | "managing_unit" | "phone"; label: string }
+  | { kind: "extra"; key: string; label: string }
+  | { kind: "acc"; key: string; label: string };
+
+const top = (key: Extract<Field, { kind: "top" }>["key"], label: string): Field => ({ kind: "top", key, label });
+const extra = (key: string, label: string): Field => ({ kind: "extra", key, label });
+const accf = (key: string, label: string): Field => ({ kind: "acc", key, label });
+
+const CORE: Field[] = [top("address", "地址"), top("district", "行政區"), top("managing_unit", "管理單位"), top("opening_hours", "開放時間")];
+const TOILET: Field[] = [extra("seat_count", "廁座數"), extra("accessible_seats", "無障礙廁座數"), extra("family_seats", "親子廁座數")];
+
+/** 每類設施對使用者有用的欄位：核心欄位＋這類設施特有的欄位。缺哪幾項會列在評估依據裡 */
+export const EXPECTED_FIELDS: Record<FacilityType, Field[]> = {
+  public_toilet: [...CORE, ...TOILET],
+  accessible_toilet: [...CORE, ...TOILET],
+  family_toilet: [...CORE, extra("diaper_tables", "尿布臺"), extra("child_seats", "兒童座椅")],
+  drinking_fountain: [...CORE, top("phone", "電話"), extra("placement", "設置地點")],
+  mrt_station: [
+    ...CORE,
+    extra("elevator_exits", "電梯／坡道出口"),
+    extra("accessible_toilet_location", "無障礙廁所位置"),
+    extra("wheelchair_spaces", "輪椅停靠車廂"),
+    extra("tactile_guide_paths", "導盲磚路線"),
+    accf("elevator", "電梯"),
+    accf("accessible_ticket_gate", "無障礙閘門"),
+    accf("audio_announcement", "列車到站廣播"),
+  ],
+  accessible_elevator: [...CORE, extra("exit_number", "出入口")],
+  accessible_ramp: [...CORE],
+  park_entrance: [...CORE, extra("slope", "坡度"), extra("sidewalk_width", "人行道寬度")],
+  market_accessible: [...CORE, extra("facilities", "無障礙設施")],
+  accessible_parking: [...CORE, top("phone", "電話"), extra("disabled_car_spaces", "身障汽車格"), accf("elevator", "電梯"), accf("accessible_toilet", "無障礙廁所")],
+  aed: [...CORE, top("phone", "電話"), extra("aed_placement", "AED 放置地點"), extra("venue_type", "場所類型")],
+  water_refill: [...CORE, top("phone", "電話"), extra("intro", "店家簡介")],
+};
+
+function present(f: F, field: Field): boolean {
+  if (field.kind === "acc") {
+    const v = f.accessibility?.[field.key];
+    return v === true || v === false;
+  }
+  const v = field.kind === "top" ? f[field.key] : f.extra?.[field.key];
+  return v !== null && v !== undefined && String(v).trim() !== "";
+}
+
+/** 回傳缺少的欄位名稱 */
+export function missingFields(f: F): { total: number; missing: string[] } {
+  const fields = EXPECTED_FIELDS[f.type] ?? CORE;
+  return { total: fields.length, missing: fields.filter((x) => !present(f, x)).map((x) => x.label) };
+}
+
+// ---------- 各項評分 ----------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function days(from: string, now: Date): number | null {
+  const t = Date.parse(from);
+  return Number.isFinite(t) ? Math.max(0, (now.getTime() - t) / DAY_MS) : null;
+}
+
+function sourceFactor(f: F): QualityFactor {
+  const max = QUALITY_MAX.source;
+  if (f.is_test_data || f.source.is_test_data)
+    return { key: "source", label: "資料來源", points: 0, max, evidence: "測試資料，不是真實設施" };
+  return { key: "source", label: "資料來源", points: max, max, evidence: `政府開放資料：${f.source.publisher}` };
+}
+
+/**
+ * 新鮮度依「本站最後成功同步」時間：同步成功代表拿到的是官方目前公開的版本。
+ * 3 天內滿分、14 天內 12 分、60 天內 6 分，更久或沒有紀錄 0 分。
+ */
+function freshnessFactor(f: F, now: Date): QualityFactor {
+  const max = QUALITY_MAX.freshness;
+  const freq = f.source.update_frequency ? `；官方更新頻率：${f.source.update_frequency}` : "";
+  const synced = f.source.last_success_at;
+  const d = synced ? days(synced, now) : null;
+  if (d === null) return { key: "freshness", label: "資料新鮮度", points: 0, max, evidence: `沒有同步紀錄${freq}` };
+  const points = d <= 3 ? max : d <= 14 ? 12 : d <= 60 ? 6 : 0;
+  const ago = d < 1 ? "1 天內" : `${Math.floor(d)} 天前`;
+  return { key: "freshness", label: "資料新鮮度", points, max, evidence: `本站 ${ago}向官方同步成功${freq}` };
+}
+
+function completenessFactor(f: F): QualityFactor {
+  const max = QUALITY_MAX.completeness;
+  const { total, missing } = missingFields(f);
+  const have = total - missing.length;
+  const points = total === 0 ? max : Math.round((have / total) * max);
+  const evidence =
+    missing.length === 0 ? `${total} 項欄位都有提供` : `${total} 項欄位有 ${have} 項；缺：${missing.join("、")}`;
+  return { key: "completeness", label: "欄位完整度", points, max, evidence };
+}
+
+function officialStatusFactor(f: F): QualityFactor {
+  const max = QUALITY_MAX.official_status;
+  if (f.status === "unknown")
+    return { key: "official_status", label: "官方狀態公告", points: 0, max, evidence: "沒有官方即時狀態資料" };
+  return { key: "official_status", label: "官方狀態公告", points: max, max, evidence: "有官方狀態資料" };
+}
+
+function checkedFactor(f: F): QualityFactor {
+  const max = QUALITY_MAX.checked;
+  if (!f.status_checked_at) return { key: "checked", label: "單筆查核紀錄", points: 0, max, evidence: "這筆設施沒有查核紀錄" };
+  return { key: "checked", label: "單筆查核紀錄", points: max, max, evidence: "有單筆查核時間" };
+}
+
+function reportsFactor(pending: number): QualityFactor {
+  const n = Math.max(0, Math.floor(pending));
+  const points = n === 0 ? 0 : -Math.min(REPORT_PENALTY_MAX, n * REPORT_PENALTY);
+  const evidence = n === 0 ? "沒有尚未確認的異常回報" : `有 ${n} 筆尚未確認的市民異常回報（每筆扣 ${REPORT_PENALTY} 分）`;
+  return { key: "reports", label: "未確認的市民回報", points, max: 0, evidence };
+}
+
+export function quality(f: F, ctx: QualityContext = {}): Quality {
+  const now = ctx.now ?? new Date();
+  const factors = [
+    sourceFactor(f),
+    freshnessFactor(f, now),
+    completenessFactor(f),
+    officialStatusFactor(f),
+    checkedFactor(f),
+    reportsFactor(ctx.pendingReports ?? 0),
+  ];
+  const score = Math.max(0, Math.min(100, factors.reduce((s, x) => s + x.points, 0)));
+  const level = qualityLevel(score);
+  return { score, level, label: QUALITY_LEVEL_LABEL[level], factors };
+}

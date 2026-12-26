@@ -114,3 +114,29 @@ test("結果頁切換到嬰兒車模式後，類型與排序跟著改；自訂�
   await expect(page.locator("details#filters summary")).toContainText("篩選：1 種設施");
   await expect(panel.locator("summary")).toContainText("自訂需求（1 項）");
 });
+
+test("資訊卡顯示資料可信度與評估依據，和設施狀態分開", async ({ page }) => {
+  await openList(page);
+  await page.locator("[data-facility-id]").first().click();
+  await expect(page.getByRole("heading", { level: 3, name: "設施狀態" })).toBeVisible();
+  const q = page.getByRole("heading", { level: 3, name: /資料可信度：(高|中|低)（\d+ 分）/ });
+  await expect(q).toBeVisible();
+  await page.getByText("看評估依據").click();
+  await expect(page.getByText("欄位完整度")).toBeVisible();
+  await expect(page.getByText("不代表設備一定能用")).toBeVisible();
+});
+
+test("按「這個不能用」用鍵盤就能找到替代設施，焦點移到結果", async ({ page }) => {
+  await openList(page);
+  await page.locator("[data-facility-id]").first().click();
+  const report = page.getByRole("button", { name: "這個不能用，幫我找替代設施" });
+  await report.focus();
+  await page.keyboard.press("Enter");
+  const heading = page.getByRole("heading", { name: "附近的替代設施" });
+  await expect(heading).toBeFocused();
+  await expect(page.getByText(/排序權重：個人需求 35%/)).toBeVisible();
+  const first = page.locator('section[aria-labelledby="alt-h"] ol > li > button').first();
+  await expect(first).toBeVisible();
+  await first.click();
+  await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
+});
