@@ -174,7 +174,7 @@ def parse(content: bytes, station_coords: dict[str, tuple[float, float]] | None 
                 "tactile_guide_paths": clean_text(row.get("Tactile_Guide_Paths_quantity")),
                 "sign_language_service": parse_int(row.get("1999_Sign_Language_Service_quantity")),
             },
-            status_note="此資料集為靜態設施清單；電梯即時狀態需另接捷運異常公告",
+            status_note="此資料集為靜態設施清單，沒有電梯即時狀態",
             raw={k: v for k, v in row.items() if k},
         )
 

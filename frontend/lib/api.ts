@@ -2,6 +2,7 @@
 // 對外函式維持原本的樣子，畫面元件不用改。
 import { recommendAlternatives, type AlternativesOptions } from "./alternatives";
 import { buildIndex, detail, geojson, nearby, overview, type Dataset, type Index, type SyncStatus } from "./data";
+import { taipeiDate, type NoticesFile } from "./notices";
 import type { FacilityDetail, FacilityType, LatLng } from "./types";
 
 const BASE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/data`;
@@ -25,12 +26,18 @@ async function getJson<T>(name: string): Promise<T> {
 }
 
 let indexPromise: Promise<Index> | null = null;
+let indexDay = "";
 
 function loadIndex(): Promise<Index> {
+  // 官方保養排程依「今天」決定狀態：頁面開著跨過臺北午夜時重新載入一次
+  const today = taipeiDate(new Date());
+  if (indexDay !== today) indexPromise = null;
+  indexDay = today;
   indexPromise ??= Promise.all([
     getJson<Dataset>("facilities.json"),
     getJson<SyncStatus>("status.json").catch(() => null), // 只少了同步時間，不影響查詢
-  ]).then(([ds, st]) => buildIndex(ds, st));
+    getJson<NoticesFile>("notices.json").catch(() => null), // 官方公告（捷運電梯保養）；沒有就全部維持原狀態
+  ]).then(([ds, st, notices]) => buildIndex(ds, st, notices, new Date()));
   indexPromise.catch(() => (indexPromise = null)); // 失敗時允許「重試」重新下載
   return indexPromise;
 }

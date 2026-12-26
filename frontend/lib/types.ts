@@ -42,6 +42,33 @@ export interface SourceBrief {
   dataset_updated_at?: string | null; // 官方資料集最後更新日期；目前的來源都沒有提供
 }
 
+/** 一筆官方公告（目前只有捷運電梯預排保養），已對應到這個設施 */
+export interface OfficialNotice {
+  id: string;
+  date: string; // YYYY-MM-DD（臺北日期）
+  slot: "day" | "night" | null; // 日保／夜保；官方沒有公布確切時段
+  slot_label: string | null;
+  cycle: string | null; // 月檢、年檢
+  station_name: string;
+  location: string; // 出口1、月台、轉乘通道…
+  elevator_no: string;
+  level: "elevator" | "station"; // 對到這一部電梯，或只對到車站（站內電梯沒有個別點位）
+  match_basis: string;
+}
+
+/** 設施的官方公告資訊；沒有任何公告對到的設施為 null */
+export interface OfficialInfo {
+  source_name: string;
+  source_url: string;
+  source_note: string | null;
+  checked_at: string | null; // 本站最後成功同步官方公告的時間
+  covers_today: boolean; // 官方排程的日期範圍有沒有涵蓋今天
+  today: OfficialNotice[];
+  upcoming: OfficialNotice[]; // 之後的排程（最多 5 筆）
+  recent: OfficialNotice[]; // 最近 30 天內已過的排程（最多 5 筆，新的在前）
+  construction: { name: string; url: string } | null; // 官網另有電梯施工公告（無法自動對應到個別電梯）
+}
+
 export interface FacilityDetail extends FacilitySummary {
   opening_hours: string | null;
   managing_unit: string | null;
@@ -53,6 +80,9 @@ export interface FacilityDetail extends FacilitySummary {
   is_active: boolean;
   last_seen_at: string;
   source: SourceBrief;
+  source_key?: string;
+  source_record_id?: string;
+  official?: OfficialInfo | null;
 }
 
 export interface NearbyResult {

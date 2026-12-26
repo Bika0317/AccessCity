@@ -14,6 +14,8 @@ data.taipei CSV ──► Python ETL（解碼／正規化／座標轉換／去�
                          │
                          ▼
      frontend/public/data/facilities.json（設施，有變動才 commit，git 歷史即異動紀錄）
+     frontend/public/data/notices.json   （捷運電梯官方保養排程，對應到設施）
+     frontend/public/data/status_history.json（官方公告歷史，含取消、過期）
      frontend/public/data/status.json    （同步時間與結果，跟著網站部署）
                          │
                          ▼
@@ -110,6 +112,7 @@ python -m app.etl sync --all                                         # 同步所
 python -m app.etl sync --source taipei_drinking_fountain --file x.csv   # 用已下載的檔案
 python -m app.etl sync --source taipei_mrt_accessibility   # 車站座標自動取自捷運出入口座標
 python -m app.etl sync --source ... --force   # 確認資料無誤時，略過「筆數驟降／大量移除」保護
+python -m app.etl notices                     # 只同步捷運電梯官方公告（sync --all 也會跑）
 python -m app.etl load-fixtures               # 沒網路時載入標示清楚的測試資料
 python -m app.etl purge-fixtures              # 刪除測試資料（commit 前記得執行）
 ```
@@ -164,7 +167,7 @@ AccessCity/
 | 互動式地圖 | 完成：聚合、類型顏色＋文字、選取標示、定位、拖曳後搜尋該區 |
 | 設施資訊卡 | 完成（狀態、來源、無障礙三態「有／無／資料未提供」） |
 | 個人化篩選 | 完成：7 種需求模式（一般、輪椅、視障、高齡、嬰兒車、暫時行動不便、自訂），見下方「個人化無障礙模式」 |
-| 設施狀態與來源 | 來源完成；尚未接捷運異常公告 |
+| 設施狀態與來源 | 完成：接上臺北捷運電梯預排保養時程與官網電梯施工公告；今天日間保養的出入口電梯顯示「維修中」並自動推薦替代設施，其餘維持「狀態未知」；保留公告歷史（見 docs/data_sources.md 第 4 節）。臨時故障沒有公開資料 |
 | 替代設施推薦 | 未做 |
 | 生成式 AI 出行問答 | 未做 |
 | 市民回報 | 未做 |

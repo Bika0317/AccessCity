@@ -6,6 +6,7 @@
   python -m app.etl sync --source taipei_drinking_fountain --file 已下載的檔案.csv
   python -m app.etl load-fixtures        # 載入「測試資料」（地圖上會標示，非真實）
   python -m app.etl purge-fixtures       # 刪除所有測試資料
+  python -m app.etl notices              # 只同步捷運電梯官方公告（sync --all 也會跑）
 """
 import argparse
 import logging
@@ -14,6 +15,7 @@ from pathlib import Path
 
 from app.etl.adapters.registry import ADAPTERS
 from app.etl.adapters.taipei_mrt_accessibility import load_station_coords
+from app.etl.notices import run_notices
 from app.etl.pipeline import FIXTURE_SUFFIX, OUT_DIR, load, run_sync, save
 
 FIXTURE_DIR = Path(__file__).resolve().parents[3] / "data" / "fixtures"
@@ -32,6 +34,19 @@ def _print(entry: dict, key: str) -> None:
         print(f"  錯誤：{entry['error']}")
 
 
+def _notices(data: dict, status: dict, out: Path) -> bool:
+    """公告要對應到設施，所以在設施來源同步完之後跑。"""
+    ok = True
+    for entry in run_notices(data, status, out):
+        mark = "成功" if entry["status"] == "success" else "失敗"
+        counts = "、".join(f"{k} {entry[k]}" for k in ("rows", "elevator_matched", "station_only", "unmatched") if k in entry)
+        print(f"[{mark}] 官方公告 {counts}".rstrip())
+        if entry["error"]:
+            print(f"  錯誤：{entry['error']}")
+        ok &= entry["status"] == "success"
+    return ok
+
+
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
     p = argparse.ArgumentParser(prog="python -m app.etl")
@@ -44,6 +59,7 @@ def main() -> int:
     s.add_argument("--file", type=Path, help="改用本機檔案，不下載")
     s.add_argument("--station-coords", type=Path, help="捷運車站座標 CSV")
     s.add_argument("--force", action="store_true", help="略過「筆數驟降／大量移除」安全檢查")
+    sub.add_parser("notices", help="同步捷運電梯預排保養與施工公告，對應到現有設施")
     sub.add_parser("load-fixtures")
     sub.add_parser("purge-fixtures")
     args = p.parse_args()
@@ -64,6 +80,10 @@ def main() -> int:
             entry = run_sync(data, status, key, content=content, station_coords=coords, force=args.force)
             _print(entry, key)
             ok &= entry["status"] == "success"
+        if args.all:
+            ok &= _notices(data, status, args.out)
+    elif args.cmd == "notices":
+        ok = _notices(data, status, args.out)
     elif args.cmd == "load-fixtures":
         coords = load_station_coords(FIXTURE_DIR / "mrt_station_coords_sample.csv")
         for key, fname in FIXTURES.items():

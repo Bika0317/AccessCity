@@ -24,7 +24,7 @@ export interface Quality {
 type F = Pick<
   FacilityDetail,
   "type" | "address" | "district" | "opening_hours" | "managing_unit" | "phone" | "accessibility" | "extra" | "status" | "status_checked_at" | "is_test_data" | "source"
->;
+> & Partial<Pick<FacilityDetail, "official">>;
 
 export interface QualityContext {
   now?: Date; // 測試用；預設現在時間
@@ -162,11 +162,29 @@ function completenessFactor(f: F): QualityFactor {
   return { key: "completeness", label: "欄位完整度", points, max, evidence };
 }
 
+/**
+ * 官方狀態公告。今天有官方公告決定的狀態（例如預排保養 → 維修中）滿分；
+ * 有官方保養時程涵蓋、但今天沒有排定（狀態仍未知，因為臨時故障不在公告內）給 4 分；完全沒有 0 分。
+ * 4 分讓「狀態未知」的資料最多 79 分，不會被評為「高」。
+ */
+const OFFICIAL_SCHEDULE_ONLY = 4;
+
 function officialStatusFactor(f: F): QualityFactor {
   const max = QUALITY_MAX.official_status;
-  if (f.status === "unknown")
-    return { key: "official_status", label: "官方狀態公告", points: 0, max, evidence: "沒有官方即時狀態資料" };
-  return { key: "official_status", label: "官方狀態公告", points: max, max, evidence: "有官方狀態資料" };
+  const label = "官方狀態公告";
+  if (f.status === "unknown") {
+    if (f.official?.covers_today)
+      return {
+        key: "official_status",
+        label,
+        points: OFFICIAL_SCHEDULE_ONLY,
+        max,
+        evidence: `有官方預排保養時程（${f.official.source_name}），但不含臨時故障，今天的即時狀態仍未知`,
+      };
+    return { key: "official_status", label, points: 0, max, evidence: "沒有官方即時狀態資料" };
+  }
+  const why = f.official?.today.length ? `官方預排今天保養（${f.official.source_name}）` : "有官方狀態資料";
+  return { key: "official_status", label, points: max, max, evidence: why };
 }
 
 function checkedFactor(f: F): QualityFactor {

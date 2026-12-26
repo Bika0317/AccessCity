@@ -1,6 +1,7 @@
 // 靜態資料的查詢邏輯（原本由後端 API 計算）：讀 ETL 產生的 JSON，在瀏覽器裡算距離與篩選。
 // 只用型別匯入，Node 可以直接跑這個檔的測試（node --test）。
 import { tactileFromText } from "./modes.ts"; // 帶副檔名：node --test 直接執行這個檔
+import { applyNotices, type NoticesFile } from "./notices.ts";
 import type {
   FacilityDetail,
   FacilityStatus,
@@ -48,6 +49,7 @@ export interface Dataset {
   }[];
   facilities: {
     source_key: string;
+    source_record_id?: string;
     type: FacilityType;
     name: string;
     address?: string | null;
@@ -83,7 +85,10 @@ const FACILITY_DEFAULTS = {
   status_note: null,
 } satisfies Partial<Dataset["facilities"][number]>;
 
-export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
+/**
+ * notices：官方狀態公告（捷運電梯預排保養），依 now 的臺北日期決定今天的狀態；沒有就維持原狀態。
+ */
+export function buildIndex(ds: Dataset, st: SyncStatus | null, notices: NoticesFile | null = null, now: Date = new Date()): Index {
   const sources = new Map<string, SourceBrief>(
     ds.sources.map((s, i) => [
       s.key,
@@ -101,7 +106,7 @@ export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
       },
     ]),
   );
-  return ds.facilities.flatMap((raw, i) => {
+  const base: Index = ds.facilities.flatMap((raw, i) => {
     // ETL 不寫出空值以縮小檔案，這裡補回
     const f = { ...FACILITY_DEFAULTS, ...raw };
     // 舊版 ETL 把「出口電梯--大廳無障礙閘門--月臺」這種導盲磚路線文字誤判為「無」（「無障礙」含「無」字）。
@@ -128,6 +133,9 @@ export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
       },
     ];
   });
+  return applyNotices(base, notices, st, now).map((f) =>
+    f.status_label === STATUS_LABELS[f.status] ? f : { ...f, status_label: STATUS_LABELS[f.status] },
+  );
 }
 
 const EARTH_RADIUS_M = 6371008.8;

@@ -38,7 +38,7 @@ jobs:
       - name: 取回上次的同步狀態
         run: curl -fsSL "${{ steps.pages.outputs.base_url }}/data/status.json" -o frontend/public/data/status.json || echo "第一次部署，沒有上次狀態"
 
-      - name: 從臺北市資料大平臺同步
+      - name: 從臺北市資料大平臺同步（含捷運電梯官方公告）
         working-directory: backend
         # 同步失敗時保留舊資料照常部署，錯誤會寫進 status.json 並顯示在 Actions 警告
         run: python -m app.etl sync --all || echo "::warning::有資料來源同步失敗，已保留上一版資料，詳見上方日誌"
@@ -46,6 +46,10 @@ jobs:
       - name: 資料有變才 commit（git 歷史即資料異動紀錄）
         run: |
           git add frontend/public/data/facilities.json
+          # 官方電梯公告與狀態歷史：排程有變才會變（檔案不存在時略過）
+          for f in notices.json status_history.json; do
+            if [ -f "frontend/public/data/$f" ]; then git add "frontend/public/data/$f"; fi
+          done
           if git diff --cached --quiet; then
             echo "資料沒有變動"
           else

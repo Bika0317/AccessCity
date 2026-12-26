@@ -12,6 +12,7 @@ import {
 import { FIT_LABEL, VERDICT_LABEL, type Evaluation } from "@/lib/modes";
 import { quality as scoreQuality } from "@/lib/quality";
 import type { FacilityDetail } from "@/lib/types";
+import OfficialNotices from "./OfficialNotices";
 
 interface Props {
   facility: FacilityDetail;
@@ -73,6 +74,7 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, sta
         )}
         {f.status_note && <p className="mt-1 text-sm text-ink-soft">{f.status_note}</p>}
         <p className="text-sm text-ink-soft">最後確認時間：{formatDateTime(f.status_checked_at)}</p>
+        {f.official && <OfficialNotices info={f.official} />}
         {statusActions}
       </section>
 
