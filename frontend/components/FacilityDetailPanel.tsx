@@ -2,17 +2,21 @@ import { useEffect, useRef } from "react";
 import {
   ACCESSIBILITY_LABELS,
   EXTRA_LABELS,
+  FIT_STYLE,
   STATUS_STYLE,
   formatDateTime,
   formatDistance,
   triState,
 } from "@/lib/format";
+import { FIT_LABEL, VERDICT_LABEL, type Evaluation } from "@/lib/modes";
 import type { FacilityDetail } from "@/lib/types";
 
 interface Props {
   facility: FacilityDetail;
   onBack: () => void;
   children?: React.ReactNode; // 例如輪椅路線
+  evaluation?: Evaluation; // 個人化模式的判定
+  modeLabel?: string;
 }
 
 function Row({ label, value }: { label: string; value: React.ReactNode }) {
@@ -24,7 +28,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export default function FacilityDetailPanel({ facility: f, onBack, children }: Props) {
+export default function FacilityDetailPanel({ facility: f, onBack, children, evaluation, modeLabel }: Props) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus(), [f.id]);
 
@@ -66,6 +70,35 @@ export default function FacilityDetailPanel({ facility: f, onBack, children }: P
         {f.status_note && <p className="mt-1 text-sm text-ink-soft">{f.status_note}</p>}
         <p className="text-sm text-ink-soft">最後確認時間：{formatDateTime(f.status_checked_at)}</p>
       </section>
+
+      {evaluation && (
+        <section className="card mt-3 p-3" aria-labelledby="fit-h">
+          <h3 id="fit-h" className="font-semibold">
+            依「{modeLabel}」模式
+            {evaluation.fit !== "none" && (
+              <>
+                ：<span className={`ml-1 rounded border px-2 py-0.5 font-normal ${FIT_STYLE[evaluation.fit]}`}>{FIT_LABEL[evaluation.fit]}</span>
+              </>
+            )}
+          </h3>
+          {evaluation.checks.length > 0 ? (
+            <dl className="mt-1 divide-y divide-line">
+              {evaluation.checks.map((c) => (
+                <div key={c.need} className="grid grid-cols-[7.5rem_1fr] gap-2 py-1.5">
+                  <dt className="text-ink-soft">{c.label}</dt>
+                  <dd className="break-words">
+                    <strong>{VERDICT_LABEL[c.verdict]}</strong>
+                    <span className="block text-sm text-ink-soft">{c.evidence}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="mt-1 text-sm">這類設施沒有這個模式要判斷的項目。</p>
+          )}
+          <p className="mt-1 text-sm text-ink-soft">「資料不足」代表原始資料沒有這項或無法判定，不代表符合或不符合，請以現場為準。</p>
+        </section>
+      )}
 
       <a
         href={mapsUrl}

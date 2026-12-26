@@ -57,7 +57,7 @@ export interface NearbyResult {
   center: { lat: number; lng: number };
   radius_m: number;
   count: number;
-  items: FacilitySummary[];
+  items: FacilityDetail[];
 }
 
 export interface CountItem {

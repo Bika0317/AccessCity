@@ -31,9 +31,9 @@ test("清單顯示附近設施，點選後可看詳細並回到原位置", async
 
 test("全部取消勾選時顯示提示，而不是一直顯示搜尋中", async ({ page }) => {
   await openList(page);
-  const details = page.locator("details");
-  if ((await details.getAttribute("open")) === null) await page.locator("summary").click();
-  for (const box of await page.getByRole("checkbox").all()) {
+  const details = page.locator("details#filters");
+  if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
+  for (const box of await details.getByRole("checkbox").all()) {
     if (await box.isChecked()) await box.uncheck();
   }
   await expect(page.getByText("請至少選一種設施類型。")).toBeVisible();
@@ -62,4 +62,55 @@ test("問一句話 → 推薦 → 規劃路線", async ({ page }) => {
   await page.locator('section[aria-labelledby="picks-h"] button').first().click();
   await page.getByRole("button", { name: "規劃輪椅路線" }).click();
   await expect(page.getByText(/(輪椅|一般步行)路線 .+ 分鐘/)).toBeVisible({ timeout: 45_000 });
+});
+
+test("選輪椅模式：清單依需求排序並標示符合程度，資訊卡列出判定依據，重新整理後仍記得", async ({ page }) => {
+  await page.goto("./");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByRole("radio", { name: /輪椅使用者/ }).check();
+  await page.getByRole("button", { name: /無障礙廁所/ }).click();
+  const first = page.locator("[data-facility-id]").first();
+  await expect(first).toBeVisible();
+  await expect(page.getByText(/依「輪椅使用者」需求排序/)).toBeVisible();
+  await expect(first.getByText(/符合輪椅需求|資料不足|不符合/)).toBeVisible();
+  await first.click();
+  await expect(page.getByRole("heading", { level: 3, name: /依「輪椅使用者」模式/ })).toBeVisible();
+  await expect(page.getByText("無障礙廁座", { exact: false }).first()).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("radio", { name: /輪椅使用者/ })).toBeChecked();
+});
+
+test("模式可以只用鍵盤切換（方向鍵），視障模式放大字體，切回一般模式就恢復", async ({ page }) => {
+  await page.goto("./");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  const general = page.getByRole("radio", { name: /一般市民/ });
+  await general.focus();
+  await page.keyboard.press("ArrowDown"); // 輪椅
+  await page.keyboard.press("ArrowDown"); // 視障
+  await expect(page.getByRole("radio", { name: /視障者/ })).toBeChecked();
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "large");
+  await page.getByRole("radio", { name: /一般市民/ }).check();
+  await expect(page.locator("html")).toHaveAttribute("data-text-size", "");
+});
+
+test("結果頁切換到嬰兒車模式後，類型與排序跟著改；自訂模式可以勾需求", async ({ page }) => {
+  await page.goto("./");
+  await page.evaluate(() => localStorage.clear());
+  await page.reload();
+  await page.getByRole("button", { name: /公共飲水機/ }).click();
+  const panel = page.locator("details#mode-panel");
+  await panel.locator("summary").click();
+  await panel.getByRole("radio", { name: /推嬰兒車/ }).check();
+  await expect(panel.locator("summary")).toContainText("推嬰兒車");
+  await expect(page.locator("details#filters summary")).toContainText("篩選：6 種設施");
+  await expect(page.getByText(/依「推嬰兒車」需求排序/)).toBeVisible();
+
+  await panel.getByRole("radio", { name: /自訂需求/ }).check();
+  await expect(page.getByText("還沒勾選")).toBeVisible();
+  await panel.getByRole("checkbox", { name: /身障停車格/ }).check();
+  await expect(page.locator("details#filters summary")).toContainText("篩選：1 種設施");
+  await expect(panel.locator("summary")).toContainText("自訂需求（1 項）");
 });

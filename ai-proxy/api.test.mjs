@@ -18,6 +18,20 @@ test("推薦只留候選清單裡的設施編號", async () => {
   assert.deepEqual(await res.json(), { picks: [{ id: 2, reason: "最近" }] });
 });
 
+test("推薦帶模式時把模式與網站的判定交給模型；不認得的模式、判定值會被忽略", async () => {
+  let sent = "";
+  globalThis.fetch = async (_url, init) => {
+    sent = JSON.parse(init.body).messages.map((m) => m.content).join("\n");
+    return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ picks: [{ id: 1, reason: "符合" }] }) } }] }));
+  };
+  await ask.POST(req({ message: "要上廁所", mode: "wheelchair", candidates: [{ id: 1, name: "A", fit: "不符合", fit_note: "不符合：無障礙廁座 0 間" }, { id: 2, name: "B", fit: "亂填" }] }));
+  assert.match(sent, /使用者模式：輪椅使用者/);
+  assert.match(sent, /"fit":"不符合","fit_note":"不符合：無障礙廁座 0 間"/);
+  assert.doesNotMatch(sent, /亂填/);
+  await ask.POST(req({ message: "要上廁所", mode: "__proto__", candidates: [{ id: 1, name: "A" }] }));
+  assert.doesNotMatch(sent, /使用者模式：/);
+});
+
 test("其他網站呼叫一律拒絕", async () => {
   const res = await ask.POST(req({ message: "想喝水" }, "https://evil.example"));
   assert.equal(res.status, 403);

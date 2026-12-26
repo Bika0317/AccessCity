@@ -1,7 +1,7 @@
 // 資料來源是網站內的靜態 JSON（GitHub Actions 每小時更新），沒有後端伺服器。
 // 對外函式維持原本的樣子，畫面元件不用改。
 import { buildIndex, detail, geojson, nearby, overview, type Dataset, type Index, type SyncStatus } from "./data";
-import type { FacilityType, LatLng } from "./types";
+import type { FacilityDetail, FacilityType, LatLng } from "./types";
 
 const BASE = `${process.env.NEXT_PUBLIC_BASE_PATH ?? ""}/data`;
 
@@ -44,8 +44,14 @@ export function fetchOverview(signal?: AbortSignal) {
   return query(overview, signal);
 }
 
-export function fetchNearby(center: LatLng, radiusM: number, types: FacilityType[], signal?: AbortSignal) {
-  return query((index) => nearby(index, center, radiusM, types), signal);
+export function fetchNearby(
+  center: LatLng,
+  radiusM: number,
+  types: FacilityType[],
+  signal?: AbortSignal,
+  tierOf?: (f: FacilityDetail) => number,
+) {
+  return query((index) => nearby(index, center, radiusM, types, 100, tierOf), signal);
 }
 
 export function fetchGeojson(types: FacilityType[], signal?: AbortSignal) {

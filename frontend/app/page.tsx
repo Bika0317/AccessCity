@@ -5,10 +5,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import FacilityDetailPanel from "@/components/FacilityDetailPanel";
 import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
+import ModePicker from "@/components/ModePicker";
 import { ApiError, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
-import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
+import { FIT_STYLE, TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
 import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
 import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
+import { FIT_LABEL, evaluate, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
@@ -18,6 +20,7 @@ const MapView = dynamic(() => import("@/components/MapView"), {
 
 const TAIPEI_MAIN_STATION: LatLng = { lat: 25.0478, lng: 121.517 };
 const RADIUS_OPTIONS = [300, 500, 1000, 2000, 5000];
+const DEFAULT_RADIUS = 1000;
 const OFFLINE_MESSAGE = "目前無法取得資料，請檢查網路後再試。";
 
 type LocState =
@@ -52,9 +55,15 @@ export default function HomePage() {
   const [routing, setRouting] = useState(false);
   const [routeMsg, setRouteMsg] = useState<string | null>(null);
 
+  // ---- 個人化模式（記在瀏覽器裡）----
+  const [saved, setSaved] = useState<SavedMode>({ mode: "general", customNeeds: [] });
+  const mode = useMemo(() => resolveMode(saved.mode, saved.customNeeds), [saved]);
+  const personalized = mode.needs.length > 0;
+  const tierOf = useMemo(() => (personalized ? (f: FacilityDetail) => tier(f, mode) : undefined), [personalized, mode]);
+
   // ---- 篩選與搜尋中心 ----
   const [types, setTypes] = useState<FacilityType[]>([]);
-  const [radius, setRadius] = useState(1000);
+  const [radius, setRadius] = useState(DEFAULT_RADIUS);
   const [center, setCenter] = useState<LatLng>(TAIPEI_MAIN_STATION);
   const [userLocation, setUserLocation] = useState<LatLng | null>(null);
   const [loc, setLoc] = useState<LocState>({ kind: "default" });
@@ -63,7 +72,7 @@ export default function HomePage() {
   const [filtersOpen, setFiltersOpen] = useState(true);
 
   // ---- 結果 ----
-  const [items, setItems] = useState<FacilitySummary[]>([]);
+  const [items, setItems] = useState<FacilityDetail[]>([]);
   const [geojson, setGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,7 +92,13 @@ export default function HomePage() {
   // 手機上篩選預設收合，讓清單直接看得到
   useEffect(() => {
     if (window.matchMedia("(max-width: 767px)").matches) setFiltersOpen(false);
+    setSaved(loadMode());
   }, []);
+
+  // 視障、高齡模式放大全站字體（Tailwind 都用 rem，跟著根字級縮放）
+  useEffect(() => {
+    document.documentElement.dataset.textSize = mode.largeText ? "large" : "";
+  }, [mode.largeText]);
 
   useEffect(() => {
     const ac = new AbortController();
@@ -93,8 +108,11 @@ export default function HomePage() {
         setOverview(o);
         if (!typesInitialized.current) {
           typesInitialized.current = true;
-          // 無障礙坡道近三萬筆（人行道斜坡），預設勾選會塞滿附近清單，要用時再勾
-          setTypes(o.by_type.filter((t) => t.count > 0 && t.key !== "accessible_ramp").map((t) => t.key as FacilityType));
+          // 依上次選的模式勾選類型（一般模式：坡道以外全部）
+          const s = loadMode();
+          const m = resolveMode(s.mode, s.customNeeds);
+          setTypes(modeTypes(m, o.by_type.filter((t) => t.count > 0).map((t) => t.key as FacilityType)));
+          if (m.radius) setRadius(m.radius);
         }
       })
       .catch((e) => e.name !== "AbortError" && setOverviewError(errorText(e)));
@@ -114,10 +132,11 @@ export default function HomePage() {
     const ac = new AbortController();
     setLoading(true);
     setError(null);
-    fetchNearby(center, radius, types, ac.signal)
+    fetchNearby(center, radius, types, ac.signal, tierOf)
       .then((near) => {
         setItems(near.items);
-        setAnnounce(`找到 ${near.items.length} 筆設施`);
+        setAnnounce(`${modeNotice.current}找到 ${near.items.length} 筆設施${tierOf ? "，符合需求的排在前面" : ""}`);
+        modeNotice.current = "";
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
@@ -128,7 +147,7 @@ export default function HomePage() {
         if (!ac.signal.aborted) setLoading(false);
       });
     return () => ac.abort();
-  }, [overview, types, radius, center, reloadKey]);
+  }, [overview, types, radius, center, reloadKey, tierOf]);
 
   // 從首頁進到結果時把焦點移到清單區，鍵盤與螢幕報讀使用者才知道畫面換了
   useEffect(() => {
@@ -149,17 +168,29 @@ export default function HomePage() {
 
   // 從問句進來時，請 Groq 從最近的 10 筆挑推薦；每個問題只問一次（Groq 免費方案每分鐘 10 次）。
   // Groq 忙碌或失敗時改列最近 3 筆，並標明是依距離。
+  // 有選模式時，候選清單已依需求排序，並把每筆的判定一起交給 Groq；Groq 仍只能從這 10 筆挑。
   const recommendedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (!question || loading || items.length === 0 || recommendedFor.current === question) return;
-    recommendedFor.current = question;
+    const key = `${question}|${mode.key}|${mode.needs.join(",")}`;
+    if (!question || loading || items.length === 0 || recommendedFor.current === key) return;
+    recommendedFor.current = key;
     const near = items.slice(0, 10);
-    recommend(question, near).then((p) => {
-      if (recommendedFor.current !== question) return; // 已經換了問題
+    const evals = near.map((f) => evaluate(f, mode));
+    const candidates = near.map((f, i) => ({
+      ...f,
+      fit: evals[i].fit === "none" ? undefined : FIT_LABEL[evals[i].fit],
+      fit_note: evals[i].summary || undefined,
+    }));
+    recommend(question, candidates, undefined, personalized ? { key: mode.key, label: mode.label } : undefined).then((p) => {
+      if (recommendedFor.current !== key) return; // 已經換了問題或模式
       setPicksByAI(p.length > 0);
-      setPicks(p.length ? p : near.slice(0, 3).map((f) => ({ id: f.id, reason: "離搜尋中心最近" })));
+      setPicks(
+        p.length
+          ? p
+          : near.slice(0, 3).map((f, i) => ({ id: f.id, reason: personalized ? `${evals[i].summary}，依需求與距離排序` : "離搜尋中心最近" })),
+      );
     });
-  }, [question, items, loading]);
+  }, [question, items, loading, mode, personalized]);
 
   // 依實際步行道路算最近 25 筆（加上「最近一處」）的時間
   useEffect(() => {
@@ -255,6 +286,35 @@ export default function HomePage() {
     });
   }, [lastSelectedId]);
 
+  // 切換模式＝套用這個模式建議的設施類型與排序。
+  // 半徑只在使用者沒自己調過（仍是上一個模式的建議值）時才換成新模式的建議值。
+  const modeNotice = useRef("");
+  const changeMode = (key: ModeKey, customNeeds: NeedKey[]) => {
+    const next = { mode: key, customNeeds };
+    setSaved(next);
+    saveMode(next);
+    const m = resolveMode(key, customNeeds);
+    const available = (overview?.by_type ?? []).filter((t) => t.count > 0).map((t) => t.key as FacilityType);
+    const nextTypes = modeTypes(m, available);
+    setTypes(nextTypes);
+    if (radius === (mode.radius ?? DEFAULT_RADIUS)) setRadius(m.radius ?? DEFAULT_RADIUS);
+    // 清單會重查：先清掉舊推薦，避免拿舊清單去問 Groq
+    if (started) setLoading(true);
+    setPicks([]);
+    const notice = `已切換為「${m.label}」模式，顯示 ${nextTypes.length} 種設施。`;
+    modeNotice.current = started ? notice : "";
+    setAnnounce(notice); // 首頁沒有清單，直接念這句；結果頁會跟查詢結果合成一句
+  };
+
+  const startWithMode = () => {
+    setReply(null);
+    setQuestion(null);
+    setPicks([]);
+    setSelected(null);
+    setFiltersOpen(false);
+    setStarted(true);
+  };
+
   const toggleType = (t: FacilityType) =>
     setTypes((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]));
 
@@ -306,6 +366,13 @@ export default function HomePage() {
   if (!started && !overviewError) {
     return overview ? (
       <HomeSearch
+        mode={saved.mode}
+        customNeeds={saved.customNeeds}
+        onModeChange={changeMode}
+        modeLabel={mode.label}
+        personalized={personalized}
+        onStartMode={startWithMode}
+        announce={announce}
         categories={categories}
         lastUpdate={overview.last_data_update}
         busy={asking}
@@ -336,6 +403,7 @@ export default function HomePage() {
           ? "定位中…"
           : "以臺北車站為搜尋中心（尚未定位）";
   const hasUnknown = items.some((i) => i.status === "unknown");
+  const evaluations = personalized ? Object.fromEntries(items.map((f) => [f.id, evaluate(f, mode)])) : undefined;
 
   return (
     <div className="flex h-dvh flex-col bg-mist">
@@ -386,7 +454,12 @@ export default function HomePage() {
           ) : !overview ? (
             <p className="px-4 py-3 text-ink-soft">資料載入中…</p>
           ) : selected ? (
-            <FacilityDetailPanel facility={selected} onBack={backToList}>
+            <FacilityDetailPanel
+              facility={selected}
+              onBack={backToList}
+              evaluation={personalized ? evaluate(selected, mode) : undefined}
+              modeLabel={mode.label}
+            >
               <section className="card mt-4 p-4" aria-labelledby="route-h">
                 <h3 id="route-h" className="font-semibold">
                   怎麼過去
@@ -493,7 +566,11 @@ export default function HomePage() {
                   <h2 id="picks-h" className="font-semibold">
                     推薦給你
                   </h2>
-                  {!picksByAI && <p className="text-sm text-ink-soft">AI 暫時忙碌，先依距離列出最近的地點。</p>}
+                  {!picksByAI && (
+                    <p className="text-sm text-ink-soft">
+                      AI 暫時忙碌，先依{personalized ? "需求與距離" : "距離"}列出最近的地點。
+                    </p>
+                  )}
                   <ol className="mt-1 divide-y divide-line">
                     {picks.map((p) => {
                       const f = items.find((i) => i.id === p.id);
@@ -505,6 +582,12 @@ export default function HomePage() {
                               <span className="block text-sm text-ink-soft">
                                 {p.reason}・{walkText(f.distance_m, walks[f.id])}
                               </span>
+                              {/* 網站自己依原始資料算的判定，不只靠模型的理由 */}
+                              {evaluations?.[f.id] && evaluations[f.id].fit !== "none" && (
+                                <span className={`mt-1 inline-block rounded border px-1.5 py-0.5 text-sm ${FIT_STYLE[evaluations[f.id].fit]}`}>
+                                  {evaluations[f.id].summary}
+                                </span>
+                              )}
                             </button>
                           </li>
                         )
@@ -544,7 +627,17 @@ export default function HomePage() {
                   </p>
                 )}
 
-                <details open={filtersOpen} onToggle={(e) => setFiltersOpen(e.currentTarget.open)}>
+                <details id="mode-panel">
+                  <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
+                    需求模式：{mode.label}
+                    {saved.mode === "custom" && mode.needs.length > 0 ? `（${mode.needs.length} 項）` : ""}
+                  </summary>
+                  <div className="mt-1 pb-2">
+                    <ModePicker mode={saved.mode} customNeeds={saved.customNeeds} onChange={changeMode} compact />
+                  </div>
+                </details>
+
+                <details id="filters" open={filtersOpen} onToggle={(e) => setFiltersOpen(e.currentTarget.open)}>
                   <summary className="flex min-h-11 cursor-pointer items-center font-semibold">
                     篩選：{types.length} 種設施・半徑 {formatRadius(radius)}
                   </summary>
@@ -589,6 +682,11 @@ export default function HomePage() {
                 <h2 id="results-h" ref={listHeading} tabIndex={-1} className="px-4 pt-3 font-semibold">
                   {loading ? "搜尋中…" : `搜尋中心 ${formatRadius(radius)} 內共 ${items.length} 筆設施`}
                 </h2>
+                {personalized && !loading && items.length > 0 && (
+                  <p className="px-4 text-sm text-ink-soft">
+                    依「{mode.label}」需求排序：符合的在前，資料不足其次，不符合在後；同一級再依距離。
+                  </p>
+                )}
                 {hasUnknown && !loading && (
                   <p className="px-4 text-sm text-ink-soft">「狀態未知」表示目前沒有即時狀態資料，請以現場為準。</p>
                 )}
@@ -622,7 +720,13 @@ export default function HomePage() {
                       : `${formatRadius(radius)}內沒有找到設施，可以把搜尋半徑調大，或移動地圖後按「搜尋這個區域」。`}
                   </p>
                 )}
-                <FacilityList items={items} selectedId={lastSelectedId} onSelect={select} walks={walks} />
+                <FacilityList
+                  items={items}
+                  selectedId={lastSelectedId}
+                  onSelect={select}
+                  walks={walks}
+                  evaluations={evaluations}
+                />
               </section>
             </>
           )}

@@ -1,4 +1,5 @@
-import { STATUS_STYLE, TYPE_COLORS, formatDistance, walkText } from "@/lib/format";
+import { FIT_STYLE, STATUS_STYLE, TYPE_COLORS, formatDistance, walkText } from "@/lib/format";
+import type { Evaluation } from "@/lib/modes";
 import type { FacilitySummary } from "@/lib/types";
 
 interface Props {
@@ -6,11 +7,15 @@ interface Props {
   selectedId: number | null;
   onSelect: (id: number) => void;
   walks?: Record<number, { duration_s: number }>; // 實際步行時間
+  evaluations?: Record<number, Evaluation>; // 個人化模式的判定；一般模式不傳
 }
 
-export default function FacilityList({ items, selectedId, onSelect, walks = {} }: Props) {
+export default function FacilityList({ items, selectedId, onSelect, walks = {}, evaluations }: Props) {
   return (
-    <ol className="divide-y divide-line" aria-label="附近設施，依距離由近到遠">
+    <ol
+      className="divide-y divide-line"
+      aria-label={evaluations ? "附近設施，符合需求的在前，同一級再依距離由近到遠" : "附近設施，依距離由近到遠"}
+    >
       {items.map((f) => (
         <li key={f.id}>
           <button
@@ -35,6 +40,11 @@ export default function FacilityList({ items, selectedId, onSelect, walks = {} }
               </span>
               <span className="mt-1 flex flex-wrap items-center gap-2 text-sm">
                 <span className={`rounded border px-1.5 py-0.5 ${STATUS_STYLE[f.status]}`}>{f.status_label}</span>
+                {evaluations?.[f.id] && evaluations[f.id].fit !== "none" && (
+                  <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE[evaluations[f.id].fit]}`}>
+                    {evaluations[f.id].summary}
+                  </span>
+                )}
                 {f.is_test_data && (
                   <span className="rounded border border-orange-700 bg-orange-50 px-1.5 py-0.5 text-orange-900">
                     測試資料

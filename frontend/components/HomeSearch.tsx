@@ -1,8 +1,17 @@
 import { useState } from "react";
+import ModePicker from "@/components/ModePicker";
 import { formatDateTime } from "@/lib/format";
+import type { ModeKey, NeedKey } from "@/lib/modes";
 import type { CountItem, FacilityType } from "@/lib/types";
 
 interface Props {
+  mode: ModeKey;
+  customNeeds: NeedKey[];
+  onModeChange: (mode: ModeKey, customNeeds: NeedKey[]) => void;
+  modeLabel: string;
+  personalized: boolean; // 選了一般以外、且有需求的模式
+  onStartMode: () => void;
+  announce: string;
   categories: CountItem[];
   lastUpdate: string | null;
   busy: boolean;
@@ -12,7 +21,7 @@ interface Props {
 }
 
 // 版面參考「置中大問句＋搜尋框＋分類標籤」的搜尋型首頁模板；手機改成靠左標題＋整排清單，手指好點
-export default function HomeSearch({ categories, lastUpdate, busy, message, onSubmit, onPick }: Props) {
+export default function HomeSearch({ mode, customNeeds, onModeChange, modeLabel, personalized, onStartMode, announce, categories, lastUpdate, busy, message, onSubmit, onPick }: Props) {
   const [text, setText] = useState("");
   const total = categories.reduce((n, c) => n + c.count, 0);
 
@@ -52,6 +61,19 @@ export default function HomeSearch({ categories, lastUpdate, busy, message, onSu
             {message}
           </p>
         )}
+
+        <section className="mt-8 md:mt-10">
+          <ModePicker mode={mode} customNeeds={customNeeds} onChange={onModeChange} />
+          {personalized && (
+            <button type="button" onClick={onStartMode} className="btn-primary mt-3 w-full md:w-auto">
+              看附近適合「{modeLabel}」的設施
+            </button>
+          )}
+          <p className="mt-2 text-left text-sm text-ink-soft md:text-center">會記住你的選擇；結果頁的「需求模式」也可以隨時切換。</p>
+          <p role="status" className="sr-only">
+            {announce}
+          </p>
+        </section>
 
         <section aria-labelledby="cats-h" className="mt-10 md:mt-12">
           <h2 id="cats-h" className="text-left font-semibold md:text-center md:text-sm md:tracking-[0.15em] md:text-ink-soft">

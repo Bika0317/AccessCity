@@ -1,5 +1,6 @@
 // 靜態資料的查詢邏輯（原本由後端 API 計算）：讀 ETL 產生的 JSON，在瀏覽器裡算距離與篩選。
 // 只用型別匯入，Node 可以直接跑這個檔的測試（node --test）。
+import { tactileFromText } from "./modes.ts"; // 帶副檔名：node --test 直接執行這個檔
 import type {
   FacilityDetail,
   FacilityStatus,
@@ -99,6 +100,13 @@ export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
   return ds.facilities.flatMap((raw, i) => {
     // ETL 不寫出空值以縮小檔案，這裡補回
     const f = { ...FACILITY_DEFAULTS, ...raw };
+    // 舊版 ETL 把「出口電梯--大廳無障礙閘門--月臺」這種導盲磚路線文字誤判為「無」（「無障礙」含「無」字）。
+    // ETL 已修正；同步出新資料前，依原始文字更正，避免資訊卡寫「導盲磚：無」。
+    if (f.type === "mrt_station") {
+      const fixed = tactileFromText((f.extra as Record<string, unknown> | undefined)?.tactile_guide_paths);
+      const access: Record<string, boolean | null> = f.accessibility ?? {};
+      if (fixed !== null && access.tactile_paving !== fixed) f.accessibility = { ...access, tactile_paving: fixed };
+    }
     const source = sources.get(f.source_key);
     if (!source) return []; // 來源已被移除的孤兒資料不顯示
     return [
@@ -133,14 +141,27 @@ function withDistance(f: FacilityDetail, from: LatLng | null): FacilityDetail {
   return { ...f, distance_m: from ? Math.round(distanceM(from, f) * 10) / 10 : null };
 }
 
-export function nearby(index: Index, center: LatLng, radiusM: number, types: FacilityType[], limit = 100): NearbyResult {
+/**
+ * 半徑內的設施。tierOf（個人化模式）回傳排序級別，數字小的在前，同級再依距離；
+ * 要在截斷筆數前排序，符合需求但稍遠的設施才不會被擠掉。
+ */
+export function nearby(
+  index: Index,
+  center: LatLng,
+  radiusM: number,
+  types: FacilityType[],
+  limit = 100,
+  tierOf?: (f: FacilityDetail) => number,
+): NearbyResult {
   const wanted = new Set(types);
   const items = index
     .filter((f) => wanted.has(f.type))
     .map((f) => withDistance(f, center))
     .filter((f) => f.distance_m! <= radiusM)
-    .sort((a, b) => a.distance_m! - b.distance_m! || a.id - b.id)
-    .slice(0, limit);
+    .map((f) => ({ f, tier: tierOf ? tierOf(f) : 0 }))
+    .sort((a, b) => a.tier - b.tier || a.f.distance_m! - b.f.distance_m! || a.f.id - b.f.id)
+    .slice(0, limit)
+    .map((x) => x.f);
   return { center, radius_m: radiusM, count: items.length, items };
 }
 

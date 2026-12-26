@@ -2,6 +2,7 @@
 // 兩種用法：
 //   { message }               → { types, reply }：一句話轉成本站的設施類型
 //   { message, candidates }   → { picks: [{ id, reason }] }：從本站算好的附近設施中挑推薦
+//     可另帶 mode（使用者的需求模式）；候選可帶 fit／fit_note（網站依原始資料判定的符合程度）
 // 模型只能挑本站給的類型與設施，不會產生任何地點。
 //
 // 環境變數：
@@ -28,6 +29,17 @@ const TYPES = {
   aed: "AED 心臟去顫器",
 };
 
+// 與 frontend/lib/modes.ts 的 MODES 一致；只接受這些代碼，其他值忽略
+const MODES = {
+  wheelchair: "輪椅使用者",
+  visual: "視障者",
+  elderly: "高齡者",
+  stroller: "推嬰兒車",
+  temporary: "暫時行動不便",
+  custom: "自訂需求",
+};
+const FITS = new Set(["符合", "資料不足", "不符合"]);
+
 const SYSTEM = `IMPORTANT: Write "reply" in the SAME language as the user's message (English in → English out).
 你是臺北市無障礙設施查詢網站的助理。使用者會說他今天想找什麼。
 從下列設施類型中挑出最相關的 1～3 個（只能用這些代碼）：
@@ -43,14 +55,15 @@ ${Object.entries(TYPES).map(([k, v]) => `- ${k}：${v}`).join("\n")}
 
 const PICK_SYSTEM = `IMPORTANT: Write every "reason" in the SAME language as the user's need (English in → English out).
 你是臺北市無障礙設施查詢網站的助理。根據使用者的需求，從候選設施中挑出最適合的 1～3 個並排序。
-每個附一句不超過 30 字的推薦理由，只能根據候選資料裡的欄位（類型、距離、狀態、行政區），不要補充候選資料沒有的事。
+每個附一句不超過 30 字的推薦理由，只能根據候選資料裡的欄位（類型、距離、狀態、行政區、符合程度 fit／fit_note），不要補充候選資料沒有的事。
 用和使用者輸入相同的語言（英文輸入就用英文、日文輸入就用日文，中文一律用繁體中文）寫理由。
+如果有「使用者模式」，候選的 fit 欄是網站依原始資料判定的符合程度：優先挑 fit=符合；fit=資料不足 的要在理由說明「資料不足」；不要挑 fit=不符合，除非沒有其他候選。不可把資料不足說成符合。
 只輸出 JSON：{"picks": [{"id": 數字, "reason": "理由"}]}`;
 
 export async function POST(request) {
   const body = await readBody(request);
   if (!body) return json({ error: "forbidden" }, 403);
-  const { message, candidates } = body;
+  const { message, candidates, mode } = body;
   if (typeof message !== "string" || !message.trim() || message.length > 300) return json({ error: "bad request" }, 400);
 
   if (candidates !== undefined) {
@@ -63,8 +76,10 @@ export async function POST(request) {
       distance_m: Math.round(Number(c?.distance_m) || 0),
       status: String(c?.status_label ?? "").slice(0, 10),
       district: String(c?.district ?? "").slice(0, 10),
+      ...(FITS.has(c?.fit) ? { fit: c.fit, fit_note: String(c?.fit_note ?? "").slice(0, 60) } : {}),
     }));
-    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}\n候選：${JSON.stringify(list)}\nreason 必須用這個語言寫：${replyLanguage(message)}`);
+    const modeLine = typeof mode === "string" && Object.hasOwn(MODES, mode) ? `\n使用者模式：${MODES[mode]}` : "";
+    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}${modeLine}\n候選：${JSON.stringify(list)}\nreason 必須用這個語言寫：${replyLanguage(message)}`);
     if (!out) return json({ error: "upstream" }, 502);
     const ids = new Set(list.map((c) => c.id));
     const picks = (Array.isArray(out.picks) ? out.picks : [])

@@ -55,6 +55,14 @@ export const STATUS_STYLE: Record<FacilityStatus, string> = {
   unknown: "bg-slate-100 text-slate-800 border-slate-500",
 };
 
+// 個人化模式的符合程度；標籤文字本身就寫出「符合／資料不足／不符合」，不只靠顏色
+export const FIT_STYLE: Record<"match" | "unknown" | "mismatch" | "none", string> = {
+  match: "bg-green-50 text-green-900 border-green-700",
+  unknown: "bg-white text-slate-800 border-slate-500 border-dashed",
+  mismatch: "bg-red-50 text-red-900 border-red-700",
+  none: "",
+};
+
 export function formatDistance(m: number | null): string {
   if (m === null) return "";
   if (m < 1000) return `直線 ${Math.round(m)} 公尺`;

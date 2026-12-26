@@ -91,3 +91,15 @@ def test_mrt_station_coords_from_exits(mrt_bytes):
     assert coords["測試一站"] == pytest.approx((25.05, 121.51))
     r = mrt.parse(mrt_bytes, station_coords=coords)
     assert "T01" in {x.source_record_id for x in r.records}  # 代碼對不到時用站名
+
+
+def test_mrt_tactile_path_text_is_not_negative():
+    """路線文字含「無障礙」不能因「無」字被判為沒有導盲磚（回歸：119 站曾全部變成「無」）。"""
+    from app.etl.adapters.taipei_mrt_accessibility import _tactile
+
+    assert _tactile("出口電梯--大廳無障礙閘門--月臺電梯--月臺") is True
+    assert _tactile("出口--大廳無障礙閘門--月臺電梯--月臺(註：出口2無導盲磚設施)") is True
+    assert _tactile("0") is False
+    assert _tactile("3") is True
+    assert _tactile("無") is False
+    assert _tactile("") is None

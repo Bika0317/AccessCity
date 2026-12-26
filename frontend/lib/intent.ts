@@ -73,18 +73,34 @@ export interface Pick {
   reason: string;
 }
 
-/** 從本站算好的附近設施（最多 10 個）請 Groq 挑推薦；沒設定或失敗回空陣列 */
+export interface Candidate {
+  id: number;
+  name: string;
+  type_label: string;
+  distance_m: number | null;
+  status_label: string;
+  district: string | null;
+  fit?: string; // 個人化模式的判定：符合／資料不足／不符合
+  fit_note?: string; // 判定依據，例如「不符合：無障礙廁座 0 間」
+}
+
+/** 從本站算好的附近設施（最多 10 個）請 Groq 挑推薦；mode 是使用者選的需求模式。沒設定或失敗回空陣列 */
 export async function recommend(
   question: string,
-  candidates: { id: number; name: string; type_label: string; distance_m: number | null; status_label: string; district: string | null }[],
+  candidates: Candidate[],
   signal?: AbortSignal,
+  mode?: { key: string; label: string },
 ): Promise<Pick[]> {
   if (!ENDPOINT || candidates.length === 0) return [];
+  // 只送模型需要的欄位
+  const list = candidates.slice(0, 10).map(({ id, name, type_label, distance_m, status_label, district, fit, fit_note }) => ({
+    id, name, type_label, distance_m, status_label, district, fit, fit_note,
+  }));
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message: question.slice(0, 300), candidates: candidates.slice(0, 10) }),
+      body: JSON.stringify({ message: question.slice(0, 300), candidates: list, mode: mode?.key }),
       signal: signal ?? AbortSignal.timeout(20000),
     });
     if (!res.ok) return [];

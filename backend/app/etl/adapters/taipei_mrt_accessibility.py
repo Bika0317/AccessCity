@@ -86,11 +86,18 @@ def coords_from_exits(content: bytes) -> dict[str, tuple[float, float]]:
 
 
 def _tactile(value: object) -> bool | None:
-    """導盲磚欄位多為數量，少數是路線文字。數量 > 0 或有文字 → 有；0 → 無；空白 → 資料不足。"""
+    """導盲磚欄位多為數量，少數是路線文字。數量 > 0 或有文字 → 有；0 → 無；空白 → 資料不足。
+
+    路線文字如「出口電梯--大廳無障礙閘門--月臺」含「無障礙」，不能用 parse_presence 的否定字判斷
+    （會因「無」字誤判為沒有）；只有明確的有／無字樣才照字面，其餘文字都是路線描述 → 有。
+    """
     n = parse_int(value)
     if n is not None:
         return n > 0
-    return parse_presence(value) if clean_text(value) else None
+    if not clean_text(value):
+        return None
+    tri = parse_tristate(value)
+    return True if tri is None else tri
 
 
 def _lookup(codes: str, name: str, coords: dict[str, tuple[float, float]]) -> tuple[float, float] | None:

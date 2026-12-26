@@ -61,6 +61,11 @@ body {
   outline-offset: 2px;
 }
 
+/* 視障、高齡模式：全站字體放大（rem 單位跟著縮放） */
+html[data-text-size="large"] {
+  font-size: 112.5%;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;
