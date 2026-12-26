@@ -8,6 +8,7 @@ interface Props {
   onSelect: (id: number) => void;
   walks?: Record<number, { duration_s: number }>; // 實際步行時間
   evaluations?: Record<number, Evaluation>; // 個人化模式的判定；一般模式不傳
+  markedIds?: number[]; // 使用者這次瀏覽標記「不能用」的設施
 }
 
 /** 個人化模式的標籤：必要需求的判定＋加分項（例如高齡模式的無障礙廁所）。文字本身就說明，不只靠顏色 */
@@ -21,7 +22,7 @@ export function FitBadges({ e, className = "" }: { e: Evaluation; className?: st
   );
 }
 
-export default function FacilityList({ items, selectedId, onSelect, walks = {}, evaluations }: Props) {
+export default function FacilityList({ items, selectedId, onSelect, walks = {}, evaluations, markedIds = [] }: Props) {
   return (
     <ol
       className="divide-y divide-line"
@@ -51,6 +52,9 @@ export default function FacilityList({ items, selectedId, onSelect, walks = {}, 
               </span>
               <span className="mt-1 flex flex-wrap items-center gap-2 text-sm">
                 <span className={`rounded border px-1.5 py-0.5 ${STATUS_STYLE[f.status]}`}>{f.status_label}</span>
+                {markedIds.includes(f.id) && (
+                  <span className="rounded border border-red-700 bg-red-50 px-1.5 py-0.5 text-red-900">你標記不能用</span>
+                )}
                 {evaluations?.[f.id] && <FitBadges e={evaluations[f.id]} />}
                 {f.is_test_data && (
                   <span className="rounded border border-orange-700 bg-orange-50 px-1.5 py-0.5 text-orange-900">

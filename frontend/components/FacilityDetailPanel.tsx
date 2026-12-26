@@ -87,7 +87,7 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, sta
           這是「資料可不可信」的參考分數，不代表設備一定能用；能不能用請看上面的「設施狀態」。
         </p>
         <details className="mt-1">
-          <summary className="flex min-h-11 cursor-pointer items-center text-link">看評估依據</summary>
+          <summary className="min-h-11 cursor-pointer py-2.5 text-link">看評估依據</summary>
           <dl className="divide-y divide-line">
             {q.factors.map((x) => (
               <div key={x.key} className="grid grid-cols-[7.5rem_1fr] gap-2 py-1.5">
@@ -99,7 +99,7 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, sta
               </div>
             ))}
           </dl>
-          <p className="mt-1 text-sm text-ink-soft">80 分以上為「高」、50 到 79 分為「中」、50 分以下為「低」。</p>
+          <p className="mt-1 text-sm text-ink-soft">80 分以上為「高」、50 到 79 分為「中」、未滿 50 分為「低」。</p>
         </details>
       </section>
 

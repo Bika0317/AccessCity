@@ -39,6 +39,7 @@ export interface SourceBrief {
   is_test_data: boolean;
   last_success_at: string | null;
   update_frequency?: string | null; // 官方標示的更新頻率，例如「不定期更新」
+  dataset_updated_at?: string | null; // 官方資料集最後更新日期；目前的來源都沒有提供
 }
 
 export interface FacilityDetail extends FacilitySummary {

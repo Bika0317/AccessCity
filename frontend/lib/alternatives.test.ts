@@ -62,14 +62,45 @@ test("狀態正常排在狀態未知前面，未知另外標示", () => {
   assert.equal(r.items[1].parts.status.points, 15);
 });
 
-test("輪椅模式：確定不符合需求的排除，資料不足的排在符合的後面", () => {
+test("無障礙廁所的替代一定也要有無障礙廁座（不論模式）；資料不足的保留但需求分數減半", () => {
   const idx = index([
     toilet("原設施", 0, 1),
-    toilet("沒有無障礙廁座", 50, 0),
-    fac("accessible_toilet", "資料不足", 60, { extra: {}, accessibility: {} }),
-    toilet("符合", 400, 1),
+    fac("public_toilet", "沒有無障礙廁座的公廁", 50, { extra: { accessible_seats: 0, seat_count: 4 }, accessibility: { accessible_toilet: false } }),
+    fac("family_toilet", "親子廁所（沒有無障礙資料）", 60, { extra: { diaper_tables: 1 } }),
+    toilet("有無障礙廁座", 400, 1),
   ]);
-  const r = run(idx, "原設施", MODES.wheelchair);
+  const r = run(idx, "原設施");
+  assert.equal(r.feature, "無障礙廁所");
+  assert.deepEqual(r.items.map((a) => a.facility.name), ["有無障礙廁座", "親子廁所（沒有無障礙資料）"]);
+  assert.equal(r.excluded.lacking, 1);
+  assert.match(r.items[0].parts.need.note, /也有無障礙廁所/);
+  assert.equal(r.items[1].parts.need.points, 14); // 35 × 0.8（相近類型）× 0.5（資料不足）
+  assert.match(r.items[1].parts.need.note, /原設施的功能（無障礙廁所）資料不足/);
+});
+
+test("親子廁所的替代要有親子設施", () => {
+  const idx = index([
+    fac("family_toilet", "原親子廁所", 0, { extra: { diaper_tables: 1, child_seats: 1 } }),
+    fac("family_toilet", "沒有尿布臺", 50, { extra: { diaper_tables: 0, child_seats: 0 } }),
+    toilet("有親子廁座", 100, 1, { extra: { accessible_seats: 1, family_seats: 2, seat_count: 3 } }),
+  ]);
+  const r = run(idx, "原親子廁所");
+  assert.deepEqual(r.items.map((a) => a.facility.name), ["有親子廁座"]);
+  assert.equal(r.excluded.lacking, 1);
+});
+
+const station = (name: string, north: number, accessibility: Record<string, boolean | null>) =>
+  fac("mrt_station", name, north, { extra: { wheelchair_spaces: "第1節" }, accessibility });
+const OK = { elevator: true, wheelchair_ramp_or_elevator_exit: true, accessible_ticket_gate: true, accessible_toilet: true };
+
+test("輪椅模式：確定不符合需求的排除，資料不足的排在符合的後面", () => {
+  const idx = index([
+    station("原站", 0, OK),
+    station("沒有電梯", 50, { ...OK, elevator: false }),
+    station("資料不足", 60, { accessible_ticket_gate: true }),
+    station("符合", 700, OK),
+  ]);
+  const r = run(idx, "原站", MODES.wheelchair);
   assert.deepEqual(r.items.map((a) => a.facility.name), ["符合", "資料不足"]);
   assert.equal(r.excluded.mismatch, 1);
   assert.equal(r.items[0].parts.need.points, 35);
@@ -77,8 +108,8 @@ test("輪椅模式：確定不符合需求的排除，資料不足的排在符�
 });
 
 test("一般模式不排除「不符合」：沒有個人需求", () => {
-  const idx = index([toilet("原設施", 0, 1), toilet("沒有無障礙廁座", 50, 0)]);
-  assert.equal(run(idx, "原設施").items.length, 1);
+  const idx = index([station("原站", 0, OK), station("沒有電梯", 50, { ...OK, elevator: false })]);
+  assert.equal(run(idx, "原站").items.length, 1);
 });
 
 test("功能相近的類型可以替代，但同類型優先（8 折）", () => {
@@ -110,7 +141,9 @@ test("距離同時考慮使用者與原設施；1 公里內不到 3 個時放寬
   const r = run(idx, "原設施");
   assert.equal(r.radiusM, 2000);
   assert.deepEqual(r.items.map((a) => a.facility.name), ["近", "遠"]);
-  assert.match(r.items[0].parts.distance.note, /距你 300 公尺、距原設施 300 公尺/);
+  assert.match(r.items[0].parts.distance.note, /距搜尋中心 300 公尺、距原設施 300 公尺/);
+  const gps = run(idx, "原設施", MODES.general, { centerIsUser: true });
+  assert.match(gps.items[0].parts.distance.note, /^距你 300 公尺/);
   assert.equal(r.items[0].facility.distance_m, 300);
 });
 
@@ -145,7 +178,8 @@ test("分數 = 四項加總，最多 5 筆，摘要含分數與狀態", () => {
     const sum = a.parts.need.points + a.parts.status.points + a.parts.distance.points + a.parts.quality.points;
     assert.equal(a.score, Math.round(sum));
   }
-  assert.match(alternativeSummary(r.items[0]), /^\d+ 分・狀態未知・資料品質中$/);
+  assert.match(alternativeSummary(r.items[0]), /^推薦分數 \d+・狀態未知・資料品質中$/);
+  assert.match(alternativeSummary(r.items[0], true), /^推薦分數 \d+・資料品質中$/);
   function idx(r: Raw[]) {
     return index(r);
   }

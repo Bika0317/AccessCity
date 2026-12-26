@@ -159,19 +159,13 @@ export default function HomePage() {
     return () => ac.abort();
   }, [overview, types, radius, center, reloadKey, tierOf]);
 
-  // 打開的設施官方已標示不能用：自動列出替代設施（日後接上捷運異常公告也會自動觸發）
-  useEffect(() => {
-    if (selected && isUnusable(selected)) {
-      setAltOpenId(selected.id);
-      setAltFocus(false);
-    }
-  }, [selected]);
-
-  const altOpen = !!selected && altOpenId === selected.id;
+  // 打開的設施官方已標示不能用（異常／維修中／暫停使用）時直接列出替代設施；日後接上捷運異常公告也會自動觸發
+  const altOpen = !!selected && (isUnusable(selected) || altOpenId === selected.id);
   useEffect(() => {
     if (!altOpen || !selected) {
       setAlt(null);
       setAltError(null);
+      setAltLoading(false);
       return;
     }
     const ac = new AbortController();
@@ -179,23 +173,23 @@ export default function HomePage() {
     setAltError(null);
     fetchAlternatives(
       selected,
-      { center, mode, excludeIds: markedUnusable.filter((id) => id !== selected.id) },
+      { center, centerIsUser: loc.kind === "gps", mode, excludeIds: markedUnusable.filter((id) => id !== selected.id) },
       ac.signal,
     )
       .then((r) => {
         setAlt(r);
-        setAnnounce(r.items.length ? `找到 ${r.items.length} 個替代設施，分數高的在前` : "附近沒有找到可替代的設施");
+        const why = isUnusable(selected) ? `「${selected.name}」官方標示${selected.status_label}，` : `「${selected.name}」的`;
+        setAnnounce(r.items.length ? `${why}替代設施找到 ${r.items.length} 個，推薦分數高的在前` : `${why}附近沒有找到可替代的設施`);
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
-        setAltError(errorText(e));
-        setAnnounce("替代設施查詢失敗");
+        setAltError(errorText(e)); // 畫面上的 role="alert" 會念出來，不再另外公告
       })
       .finally(() => {
         if (!ac.signal.aborted) setAltLoading(false);
       });
     return () => ac.abort();
-  }, [altOpen, selected, center, mode, markedUnusable]);
+  }, [altOpen, selected, center, mode, markedUnusable, loc.kind]);
 
   // 從首頁進到結果時把焦點移到清單區，鍵盤與螢幕報讀使用者才知道畫面換了
   useEffect(() => {
@@ -313,6 +307,7 @@ export default function HomePage() {
       setRoute(null);
       setRouteMsg(null);
       setSelectingId(id);
+      setAltFocus(false);
       // 距離一律以搜尋中心計算，和清單一致
       fetchFacility(id, center, ac.signal)
         .then((d) => {
@@ -524,6 +519,7 @@ export default function HomePage() {
                   error={altError}
                   result={alt}
                   focusOnResult={altFocus}
+                  onFocused={() => setAltFocus(false)}
                   onReport={() => {
                     setMarkedUnusable((prev) => (prev.includes(selected.id) ? prev : [...prev, selected.id]));
                     setAltFocus(true);
@@ -802,6 +798,7 @@ export default function HomePage() {
                   onSelect={select}
                   walks={walks}
                   evaluations={evaluations}
+                  markedIds={markedUnusable}
                 />
               </section>
             </>

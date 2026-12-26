@@ -45,7 +45,7 @@ const REPORT_PENALTY_MAX = 15;
 export const QUALITY_LEVEL_LABEL: Record<QualityLevel, string> = { high: "高", medium: "中", low: "低" };
 
 /**
- * 80 分以上「高」、50–79「中」、50 以下「低」。
+ * 80 分以上「高」、50–79「中」、未滿 50「低」。
  * 沒有官方狀態與查核紀錄時最高 75 分：只有欄位齊全、不知道現況的資料不算「高」。
  */
 export function qualityLevel(score: number): QualityLevel {
@@ -123,18 +123,33 @@ function sourceFactor(f: F): QualityFactor {
 }
 
 /**
- * 新鮮度依「本站最後成功同步」時間：同步成功代表拿到的是官方目前公開的版本。
- * 3 天內滿分、14 天內 12 分、60 天內 6 分，更久或沒有紀錄 0 分。
+ * 資料更新時間。官方有提供資料集最後更新日期時依它評分（90 天內滿分、一年內 12 分、更久 4 分）。
+ * 臺北市這些資料集都只標「不定期更新」、沒有更新日期，這時只能確認本站拿到的是官方目前公開的版本，
+ * 最多給一半（10 分）：3 天內同步成功 10 分、14 天內 6 分、60 天內 3 分，更久或沒有紀錄 0 分。
  */
 function freshnessFactor(f: F, now: Date): QualityFactor {
   const max = QUALITY_MAX.freshness;
-  const freq = f.source.update_frequency ? `；官方更新頻率：${f.source.update_frequency}` : "";
+  const label = "資料更新時間";
+  const freq = f.source.update_frequency ? `官方更新頻率：${f.source.update_frequency}` : "";
+  const updated = f.source.dataset_updated_at ? days(f.source.dataset_updated_at, now) : null;
+  if (updated !== null) {
+    const points = updated <= 90 ? max : updated <= 365 ? 12 : 4;
+    return { key: "freshness", label, points, max, evidence: `官方資料 ${Math.floor(updated)} 天前更新${freq ? `；${freq}` : ""}` };
+  }
   const synced = f.source.last_success_at;
   const d = synced ? days(synced, now) : null;
-  if (d === null) return { key: "freshness", label: "資料新鮮度", points: 0, max, evidence: `沒有同步紀錄${freq}` };
-  const points = d <= 3 ? max : d <= 14 ? 12 : d <= 60 ? 6 : 0;
+  const note = "官方沒有提供這份資料的更新日期";
+  if (d === null)
+    return { key: "freshness", label, points: 0, max, evidence: [note, "本站沒有同步紀錄", freq].filter(Boolean).join("；") };
+  const points = d <= 3 ? 10 : d <= 14 ? 6 : d <= 60 ? 3 : 0;
   const ago = d < 1 ? "1 天內" : `${Math.floor(d)} 天前`;
-  return { key: "freshness", label: "資料新鮮度", points, max, evidence: `本站 ${ago}向官方同步成功${freq}` };
+  return {
+    key: "freshness",
+    label,
+    points,
+    max,
+    evidence: [`${note}，只能確認本站 ${ago}拿到官方目前公開的版本（最多 10 分）`, freq].filter(Boolean).join("；"),
+  };
 }
 
 function completenessFactor(f: F): QualityFactor {

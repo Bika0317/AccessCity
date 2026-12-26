@@ -44,6 +44,7 @@ export interface Dataset {
     license: string;
     is_test_data: boolean;
     update_frequency?: string | null;
+    dataset_updated_at?: string | null;
   }[];
   facilities: {
     source_key: string;
@@ -96,6 +97,7 @@ export function buildIndex(ds: Dataset, st: SyncStatus | null): Index {
         is_test_data: s.is_test_data,
         last_success_at: st?.sources[s.key]?.last_success_at ?? null,
         update_frequency: s.update_frequency ?? null,
+        dataset_updated_at: s.dataset_updated_at ?? null,
       },
     ]),
   );

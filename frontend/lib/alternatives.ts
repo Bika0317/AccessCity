@@ -3,7 +3,7 @@
 // 權重照規格：個人需求符合 35%、設施狀態 30%、距離 20%、資料品質 15%。
 // 已確認無法使用的設施直接排除，不只是降低分數；狀態未知的另外標示。
 import { distanceM } from "./data.ts"; // 帶副檔名：node --test 直接執行這個檔
-import { evaluate, isPersonalized, type Evaluation, type Mode } from "./modes.ts";
+import { MODES, NEEDS, evaluate, isPersonalized, type Evaluation, type Mode, type NeedKey } from "./modes.ts";
 import { quality, type Quality } from "./quality.ts";
 import type { FacilityDetail, FacilityStatus, FacilityType, LatLng } from "./types";
 
@@ -45,6 +45,16 @@ function groupOf(f: Pick<FacilityDetail, "type" | "extra">): Group {
   }
 }
 
+/**
+ * 原設施本身提供的功能，替代設施也要有：無障礙廁所的替代要有無障礙廁座、親子廁所的替代要有親子設施，
+ * 不論使用者選哪個模式。確定沒有的排除；資料不足的保留但需求分數減半。
+ */
+function originFeature(origin: Pick<FacilityDetail, "type">): NeedKey | null {
+  if (origin.type === "accessible_toilet") return "accessible_toilet";
+  if (origin.type === "family_toilet") return "family";
+  return null;
+}
+
 /** 相近但不同類型的設施，需求分數打 8 折 */
 const SIMILAR_TYPE_FACTOR = 0.8;
 
@@ -68,11 +78,13 @@ export interface Alternative {
 export interface AlternativesResult {
   items: Alternative[];
   radiusM: number; // 實際用到的搜尋半徑（距原設施）
-  excluded: { unusable: number; mismatch: number }; // 被排除的數量，畫面上說明
+  excluded: { unusable: number; mismatch: number; lacking: number }; // 被排除的數量，畫面上說明
+  feature: string | null; // 原設施的功能（例如「無障礙廁所」），替代設施也要有
 }
 
 export interface AlternativesOptions {
-  center: LatLng; // 使用者的搜尋中心（GPS 位置或地圖選的點）
+  center: LatLng; // 搜尋中心（GPS 位置、地圖選的點，或預設的臺北車站）
+  centerIsUser?: boolean; // 搜尋中心是使用者的 GPS 位置：依據寫「距你」，否則寫「距搜尋中心」
   mode: Mode;
   excludeIds?: number[]; // 這次瀏覽中使用者標記「不能用」的其他設施
   now?: Date;
@@ -84,11 +96,14 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 /**
  * 需求分數：符合 1、資料不足 0.5；這個模式對這類設施沒有必要項目（例如高齡模式之於廁所）0.75，
  * 有加分項（例如高齡模式的無障礙廁座）再加 0.25，最多 1。一般模式沒有個人需求，只看類型。
- * 相近但不同類型再打 8 折。
+ * 相近但不同類型再打 8 折；原設施的功能資料不足再減半。
  */
-function needPart(e: Evaluation, personalized: boolean, sameType: boolean, typeLabel: string): ScorePart {
+function needPart(e: Evaluation, personalized: boolean, sameType: boolean, typeLabel: string, feature: Evaluation | null): ScorePart {
   let base = 1;
   let fit = "";
+  let featureNote = "";
+  if (feature?.fit === "unknown") featureNote = `原設施的功能（${feature.checks[0]?.label}）資料不足`;
+  else if (feature?.fit === "match") featureNote = `也有${feature.checks[0]?.label}`;
   if (personalized) {
     if (e.fit === "match") [base, fit] = [1, "符合需求"];
     else if (e.fit === "unknown") [base, fit] = [0.5, "需求資料不足"];
@@ -96,9 +111,9 @@ function needPart(e: Evaluation, personalized: boolean, sameType: boolean, typeL
     if (e.highlight && e.fit !== "match") base = Math.min(1, base + 0.25);
     if (e.highlight) fit += `；加分項：${e.highlight}`;
   }
-  const ratio = base * (sameType ? 1 : SIMILAR_TYPE_FACTOR);
+  const ratio = base * (sameType ? 1 : SIMILAR_TYPE_FACTOR) * (feature?.fit === "unknown" ? 0.5 : 1);
   const type = sameType ? "同類型" : `功能相近（${typeLabel}）`;
-  return { points: round1(WEIGHTS.need * ratio), max: WEIGHTS.need, note: [fit, type].filter(Boolean).join("、") };
+  return { points: round1(WEIGHTS.need * ratio), max: WEIGHTS.need, note: [fit, featureNote, type].filter(Boolean).join("、") };
 }
 
 function statusPart(f: FacilityDetail): ScorePart {
@@ -106,14 +121,14 @@ function statusPart(f: FacilityDetail): ScorePart {
   return { points: WEIGHTS.status / 2, max: WEIGHTS.status, note: "狀態未知，請以現場為準" };
 }
 
-/** 距離：距使用者與距原設施各占一半，0 公尺滿分、到搜尋半徑時 0 分（線性） */
-function distancePart(fromUserM: number, fromOriginM: number, radiusM: number): ScorePart {
+/** 距離：距搜尋中心（使用者位置）與距原設施各占一半，0 公尺滿分、到搜尋半徑時 0 分（線性） */
+function distancePart(fromUserM: number, fromOriginM: number, radiusM: number, centerIsUser: boolean): ScorePart {
   const s = (d: number) => Math.max(0, 1 - d / radiusM);
   const ratio = (s(fromUserM) + s(fromOriginM)) / 2;
   return {
     points: round1(WEIGHTS.distance * ratio),
     max: WEIGHTS.distance,
-    note: `距你 ${Math.round(fromUserM)} 公尺、距原設施 ${Math.round(fromOriginM)} 公尺（直線）`,
+    note: `${centerIsUser ? "距你" : "距搜尋中心"} ${Math.round(fromUserM)} 公尺、距原設施 ${Math.round(fromOriginM)} 公尺（直線）`,
   };
 }
 
@@ -123,6 +138,9 @@ function qualityPart(q: Quality): ScorePart {
 
 export function recommendAlternatives(index: FacilityDetail[], origin: FacilityDetail, opts: AlternativesOptions): AlternativesResult {
   const { center, mode, now } = opts;
+  const centerIsUser = !!opts.centerIsUser;
+  const need = originFeature(origin);
+  const featureMode: Mode | null = need ? { ...MODES.custom, needs: [need] } : null;
   const limit = opts.limit ?? MAX_RESULTS;
   const personalized = isPersonalized(mode);
   const group = groupOf(origin);
@@ -134,14 +152,20 @@ export function recommendAlternatives(index: FacilityDetail[], origin: FacilityD
     .map((f) => ({ f, fromOriginM: distanceM(origin, f) }))
     .filter((x) => x.fromOriginM <= SEARCH_RADII[SEARCH_RADII.length - 1]);
 
-  let result: AlternativesResult = { items: [], radiusM: SEARCH_RADII[0], excluded: { unusable: 0, mismatch: 0 } };
+  let result: AlternativesResult = { items: [], radiusM: SEARCH_RADII[0], excluded: { unusable: 0, mismatch: 0, lacking: 0 }, feature: need ? NEEDS[need].label : null };
   for (const radiusM of SEARCH_RADII) {
-    const excluded = { unusable: 0, mismatch: 0 };
+    const excluded = { unusable: 0, mismatch: 0, lacking: 0 };
     const items: Alternative[] = [];
     for (const { f, fromOriginM } of pool) {
       if (fromOriginM > radiusM) continue;
       if (isUnusable(f)) {
         excluded.unusable++;
+        continue;
+      }
+      const feature = featureMode ? evaluate(f, featureMode) : null;
+      // 原設施的功能確定沒有（例如沒有無障礙廁座的一般公廁之於無障礙廁所）：不能替代
+      if (feature && (feature.fit === "mismatch" || feature.fit === "none")) {
+        excluded.lacking++;
         continue;
       }
       const evaluation = evaluate(f, mode);
@@ -154,9 +178,9 @@ export function recommendAlternatives(index: FacilityDetail[], origin: FacilityD
       const q = quality(f, { now });
       const sameType = f.type === origin.type;
       const parts = {
-        need: needPart(evaluation, personalized, sameType, f.type_label),
+        need: needPart(evaluation, personalized, sameType, f.type_label, feature),
         status: statusPart(f),
-        distance: distancePart(fromUserM, fromOriginM, radiusM),
+        distance: distancePart(fromUserM, fromOriginM, radiusM, centerIsUser),
         quality: qualityPart(q),
       };
       const score = Math.round(parts.need.points + parts.status.points + parts.distance.points + parts.quality.points);
@@ -172,14 +196,15 @@ export function recommendAlternatives(index: FacilityDetail[], origin: FacilityD
       });
     }
     items.sort((a, b) => b.score - a.score || a.fromOriginM - b.fromOriginM || a.facility.id - b.facility.id);
-    result = { items: items.slice(0, limit), radiusM, excluded };
+    result = { items: items.slice(0, limit), radiusM, excluded, feature: result.feature };
     if (items.length >= MIN_RESULTS) break;
   }
   return result;
 }
 
 /** 一句話的推薦理由（清單、螢幕報讀用） */
-export function alternativeSummary(a: Alternative): string {
+export function alternativeSummary(a: Alternative, omitUnknownStatus = false): string {
   const fit = a.evaluation.fit === "match" ? "符合需求" : a.evaluation.fit === "unknown" ? "需求資料不足" : "";
-  return [`${a.score} 分`, fit, a.statusUnknown ? "狀態未知" : "狀態正常", `資料品質${a.quality.label}`].filter(Boolean).join("・");
+  const status = a.statusUnknown ? (omitUnknownStatus ? "" : "狀態未知") : "狀態正常";
+  return [`推薦分數 ${a.score}`, fit, status, `資料品質${a.quality.label}`].filter(Boolean).join("・");
 }
