@@ -16,6 +16,7 @@
 """
 import json
 import logging
+import os
 import re
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -34,6 +35,7 @@ log = logging.getLogger(__name__)
 TAIPEI = ZoneInfo("Asia/Taipei")
 HISTORY_KEEP_DAYS = 400  # 狀態歷史保留一年多
 MAX_RESOURCES = 6  # 正常是 2 個（最近 2 個月）；多於這個數字視為來源異常
+MAX_DOWNLOAD_BYTES = 5_000_000  # 排程檔約 20 KB、官網頁約 100 KB；超過視為異常
 
 SCHEDULE_SOURCE: dict[str, Any] = {
     "key": "taipei_mrt_elevator_maintenance",
@@ -69,14 +71,19 @@ NIGHT_SLOT = "night"
 
 _CODE_LABEL = re.compile(r"^\s*([A-Za-z0-9]+)\s*[（(]\s*([^)）]*)\s*[)）]\s*$")
 _STATION_CODE = re.compile(r"^[A-Z]{1,3}\d{1,3}[A-Z]?$")
-_LOCATION = re.compile(r"^([A-Z]+?)(\d+[A-Z]?)?$")
+_EXIT_LOCATION = re.compile(r"^EX([A-Z0-9]*)$")  # EX、EX1、EX2A、EXM4
+_OTHER_LOCATION = re.compile(r"^([A-Z]+)\d*$")  # P、T、K…（站內電梯）
+_EXIT_TOKEN = re.compile(r"^0*(\d+)([A-Z]?)$")
 _LINE = re.compile(r"[（(]([^)）]+)[)）]")
-_EXIT_NO = re.compile(r"^出口\s*(\d+[A-Za-z]?)$")
+_EXIT_NO = re.compile(r"^出口\s*([0-9A-Za-z]+)$")
 _STATION_IN_NAME = re.compile(r"^捷運(.+?站)")
 _TAG = re.compile(r"<[^>]+>")
 _SCRIPT = re.compile(r"<(script|style|noscript)\b.*?</\1\s*>", re.S | re.I)
 
-NO_CONSTRUCTION_PHRASE = "無電梯重置施工"
+# 官網施工公告頁：標題與導覽本身就有「電梯施工公告」，判斷前先拿掉
+_PAGE_TITLE = "電梯施工公告"
+_NO_CONSTRUCTION = re.compile(r"(目前|暫|尚)無[^。]{0,10}施工|沒有[^。]{0,10}施工")
+_HAS_CONSTRUCTION = re.compile(r"電梯[^。]{0,20}(重置|汰換|更新工程|施工|暫停使用|停止使用)|(重置|汰換|施工)[^。]{0,20}電梯")
 
 
 @dataclass(frozen=True)
@@ -123,6 +130,24 @@ def _slot(label: str | None) -> str | None:
     return None
 
 
+def normalize_exit(token: str | None) -> str | None:
+    """出口編號統一：01 → 1、2a → 2A、M4 → M4。"""
+    if not token:
+        return None
+    t = token.strip().upper()
+    m = _EXIT_TOKEN.match(t)
+    return f"{int(m.group(1))}{m.group(2)}" if m else t
+
+
+def _location(code: str) -> tuple[str, str | None] | None:
+    """EX2A → ("EX", "2A")、EXM4 → ("EX", "M4")、EX → ("EX", None)、P → ("P", None)。"""
+    m = _EXIT_LOCATION.match(code)
+    if m:
+        return "EX", normalize_exit(m.group(1))
+    m = _OTHER_LOCATION.match(code)
+    return (m.group(1), None) if m else None
+
+
 def parse_schedule(content: bytes) -> tuple[list[ScheduleRow], list[Issue], str]:
     text, encoding = decode_bytes(content)
     rows = read_csv_rows(text)
@@ -142,8 +167,8 @@ def parse_schedule(content: bytes) -> tuple[list[ScheduleRow], list[Issue], str]
             issues.append(Issue(i, "invalid_station", f"看不懂車站欄：{clean_text(r.get('車站'))!r}"))
             continue
         loc = _split_code(r.get("電梯位置"))
-        loc_m = _LOCATION.match(loc[0]) if loc else None
-        if not loc or not loc_m:
+        parsed = _location(loc[0]) if loc else None
+        if not loc or not parsed:
             issues.append(Issue(i, "invalid_location", f"看不懂電梯位置欄：{clean_text(r.get('電梯位置'))!r}"))
             continue
         elevator_no = clean_text(r.get("編號"))
@@ -161,8 +186,8 @@ def parse_schedule(content: bytes) -> tuple[list[ScheduleRow], list[Issue], str]
                 line=line_m.group(1) if line_m else clean_text(r.get("線別")),
                 station_code=station[0],
                 station_name=station[1],
-                location_kind=loc_m.group(1),
-                exit_no=loc_m.group(2),
+                location_kind=parsed[0],
+                exit_no=parsed[1],
                 location_label=loc[1] or loc[0],
                 elevator_no=elevator_no,
                 cycle=cycle[1] if cycle else clean_text(r.get("保養週期")),
@@ -185,7 +210,7 @@ def _exit_no_of(f: dict[str, Any]) -> str | None:
     if v == "單一出口":
         return "single"
     m = _EXIT_NO.match(v)
-    return m.group(1).upper() if m else v.upper()
+    return normalize_exit(m.group(1) if m else v)
 
 
 class FacilityLookup:
@@ -212,18 +237,17 @@ class FacilityLookup:
             return None, f"{row.location_label}電梯在站內，沒有個別設施點位"
         exits = self.exits.get(station_key(row.station_name), [])
         if row.exit_no:
-            hits = [f for f in exits if _exit_no_of(f) == row.exit_no.upper()]
+            hits = [f for f in exits if _exit_no_of(f) == row.exit_no]
             if len(hits) == 1:
                 return _key(hits[0]), f"出口編號相同（出口{row.exit_no}）"
             if not hits:
                 return None, f"出入口電梯資料沒有出口{row.exit_no}"
             return None, f"出口{row.exit_no}有 {len(hits)} 部電梯點位，無法確定是哪一部"
+        # 只信「單一出口」：出入口電梯資料不一定列齊，「資料裡只有一部」不代表車站真的只有一部
         single = [f for f in exits if _exit_no_of(f) == "single"]
         if len(single) == 1:
             return _key(single[0]), "排程未寫出口編號，車站標示為單一出口"
-        if len(exits) == 1:
-            return _key(exits[0]), "排程未寫出口編號，車站只有一部出口電梯"
-        return None, "排程未寫出口編號，車站有多部出口電梯"
+        return None, "排程未寫出口編號，無法確定是哪一部出口電梯"
 
 
 def build_notices(rows: list[ScheduleRow], facilities: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int], list[Issue]]:
@@ -232,7 +256,8 @@ def build_notices(rows: list[ScheduleRow], facilities: list[dict[str, Any]]) -> 
     issues: list[Issue] = []
     counts = {"rows": len(rows), "elevator_matched": 0, "station_only": 0, "unmatched": 0, "duplicates": 0}
     for r in rows:
-        nid = stable_id("elevator_maintenance", r.station_code, r.location_kind, r.exit_no, r.elevator_no, r.day.isoformat())
+        nid = stable_id("elevator_maintenance", r.station_code, r.location_kind, r.exit_no, r.elevator_no,
+                        r.day.isoformat(), r.slot or r.slot_label, r.cycle)
         if nid in notices:
             counts["duplicates"] += 1
             continue
@@ -265,6 +290,14 @@ def build_notices(rows: list[ScheduleRow], facilities: list[dict[str, Any]]) -> 
     return ordered, counts, issues
 
 
+def _download(url: str) -> bytes:
+    # data.taipei 的下載網址可能轉址到它自己的檔案服務，轉址由 data.taipei 決定，這裡只限制大小
+    content = pipeline.download(url)
+    if len(content) > MAX_DOWNLOAD_BYTES:
+        raise pipeline.SyncAborted(f"下載內容過大（{len(content)} bytes），保留上一版")
+    return content
+
+
 def resource_urls(metadata: bytes) -> list[str]:
     """data.gov.tw 詮釋資料 API → 目前的 CSV 下載網址（只接受 data.taipei 的 https 網址）。"""
     doc = json.loads(metadata.decode("utf-8"))
@@ -286,14 +319,20 @@ def resource_urls(metadata: bytes) -> list[str]:
 
 
 def parse_construction(content: bytes) -> bool:
-    """官網電梯施工公告頁：寫「目前無電梯重置施工」→ False；有電梯施工相關文字 → True；都沒有 → 頁面改版，丟錯。"""
+    """官網電梯施工公告頁：明寫沒有施工 → False；有具體的電梯施工文字 → True；都看不懂 → 丟錯（保留上一版）。
+
+    頁面標題「電梯施工公告」本身不算公告內容，先拿掉；看不懂時不預設成「有」，避免所有捷運設施都跳出提醒。
+    """
     html = content.decode("utf-8", errors="replace")
-    text = re.sub(r"\s+", "", unescape(_TAG.sub(" ", _SCRIPT.sub(" ", html))))
-    if NO_CONSTRUCTION_PHRASE in text:
+    text = re.sub(r"\s+", "", unescape(_TAG.sub(" ", _SCRIPT.sub(" ", html)))).replace(_PAGE_TITLE, "")
+    if _NO_CONSTRUCTION.search(text):
         return False
-    if "電梯施工公告" in text or "電梯重置" in text:
+    if _HAS_CONSTRUCTION.search(text):
         return True
-    raise ValueError("頁面格式已變更，找不到電梯施工公告內容")
+    raise ValueError("頁面格式已變更，看不懂電梯施工公告內容，保留上一版")
+
+
+TRACKED_FIELDS = ("slot", "slot_label", "station_key", "elevator_key", "location", "match_basis")
 
 
 def merge_history(history: list[dict[str, Any]], current: list[dict[str, Any]], now_iso: str, today: date) -> list[dict[str, Any]]:
@@ -302,6 +341,7 @@ def merge_history(history: list[dict[str, Any]], current: list[dict[str, Any]], 
     - 第一次出現：記 first_seen_at
     - 還沒到期就從官方排程消失：state=removed（取消或改期），記 removed_at
     - 消失後又出現：恢復 scheduled
+    - 同一筆的內容改了（例如對應的設施換了）：在 changes 記下舊值與時間
     - 已過期又不在排程裡（官方只留最近 2 個月）：原樣保留，當作過去的紀錄
     """
     by_id = {h["id"]: dict(h) for h in history}
@@ -310,6 +350,13 @@ def merge_history(history: list[dict[str, Any]], current: list[dict[str, Any]], 
         current_ids.add(n["id"])
         old = by_id.get(n["id"])
         entry = {**n, "first_seen_at": old["first_seen_at"] if old else now_iso, "state": "scheduled"}
+        if old:
+            changed = {k: old.get(k) for k in TRACKED_FIELDS if old.get(k) != n.get(k)}
+            changes = list(old.get("changes") or [])
+            if changed:
+                changes.append({"changed_at": now_iso, "before": changed})
+            if changes:
+                entry["changes"] = changes
         by_id[n["id"]] = entry
     for h in by_id.values():
         if h["id"] not in current_ids and h.get("state") == "scheduled" and h["date"] >= today.isoformat():
@@ -320,10 +367,17 @@ def merge_history(history: list[dict[str, Any]], current: list[dict[str, Any]], 
     return sorted(kept, key=lambda h: (h["date"], h["station_code"], h["location"], h["elevator_no"], h["id"]))
 
 
-def _write_history(path: Path, items: list[dict[str, Any]]) -> None:
+def _write_atomic(path: Path, text: str) -> None:
+    """先寫暫存檔再換名：寫到一半中斷也不會留下壞掉的 JSON。"""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8", newline="\n")
+    os.replace(tmp, path)
+
+
+def _history_text(items: list[dict[str, Any]]) -> str:
     # 每筆一行：git diff 看得出哪幾筆變了
     rows = ",\n".join(json.dumps(x, ensure_ascii=False, sort_keys=True) for x in items)
-    path.write_text(f'{{"items": [\n{rows}\n]}}\n', encoding="utf-8", newline="\n")
+    return f'{{"items": [\n{rows}\n]}}\n'
 
 
 def load_notices(out_dir: Path) -> tuple[dict[str, Any], list[dict[str, Any]]]:
@@ -358,7 +412,18 @@ def run_notices(
 
     data 是目前的 facilities.json 內容（用來把公告對應到設施）。測試可直接傳入檔案內容不下載。
     """
-    previous, history = load_notices(out_dir)
+    try:
+        previous, history = load_notices(out_dir)
+    except (OSError, ValueError) as exc:
+        # 上一版壞掉：不能拿來合併，也不能覆寫掉（歷史會不見）。記錄錯誤後跳過這次，設施同步照常存檔
+        log.error("notices: 上一版 notices.json／status_history.json 讀不到，略過這次公告同步", exc_info=exc)
+        results = []
+        for meta in (SCHEDULE_SOURCE, CONSTRUCTION_SOURCE):
+            entry = _new_entry(status, meta["key"])
+            entry.update(status="failed", error="上一版公告檔讀不到，這次沒有同步（請檢查 notices.json、status_history.json）")
+            status["sources"][meta["key"]] = entry
+            results.append(entry)
+        return results
     prev_schedule = previous.get("schedule") or {}
     prev_construction = previous.get("construction") or {}
     results: list[dict[str, Any]] = []
@@ -371,8 +436,8 @@ def run_notices(
     schedule = prev_schedule
     try:
         if schedule_files is None:
-            urls = resource_urls(metadata if metadata is not None else pipeline.download(SCHEDULE_SOURCE["metadata_url"]))
-            schedule_files = [pipeline.download(u) for u in urls]
+            urls = resource_urls(metadata if metadata is not None else _download(SCHEDULE_SOURCE["metadata_url"]))
+            schedule_files = [_download(u) for u in urls]
         rows: list[ScheduleRow] = []
         issues: list[Issue] = []
         for content in schedule_files:
@@ -404,7 +469,7 @@ def run_notices(
     if not skip_construction:
         centry = _new_entry(status, ckey)
         try:
-            html = construction_html if construction_html is not None else pipeline.download(CONSTRUCTION_SOURCE["dataset_url"])
+            html = construction_html if construction_html is not None else _download(CONSTRUCTION_SOURCE["dataset_url"])
             construction = {"has_notice": parse_construction(html)}
             centry.update(status="success", last_success_at=centry["last_attempt_at"])
         except Exception as exc:
@@ -422,8 +487,8 @@ def run_notices(
         "construction": construction,
     }
     out_dir.mkdir(parents=True, exist_ok=True)
-    (out_dir / "notices.json").write_text(_dump_notices(out), encoding="utf-8", newline="\n")
-    _write_history(out_dir / "status_history.json", history)
+    _write_atomic(out_dir / "notices.json", _dump_notices(out))
+    _write_atomic(out_dir / "status_history.json", _history_text(history))
     return results
 
 

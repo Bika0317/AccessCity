@@ -120,6 +120,16 @@ test("對不到公告的設施與非捷運設施維持原樣", () => {
   assert.equal(plain.status_note, "此資料集未提供即時設備狀態");
 });
 
+test("轉乘站兩條線同編號的站內電梯分開列，並標出線別", () => {
+  const two = [
+    item("p1", "2026-12-15", "night", { location: "月台", elevator_no: "1", elevator_key: null, station_code: "BL11", line: "板南線" }),
+    item("p2", "2026-12-15", "night", { location: "月台", elevator_no: "1", elevator_key: null, station_code: "G12", line: "松山新店線" }),
+  ];
+  const st = by(buildIndex(DS, SYNC, file(two), DEC15), "BL11/G12");
+  assert.equal(st.official!.today.length, 2);
+  assert.match(st.status_note!, /板南線 月台電梯（1 號）.*松山新店線 月台電梯（1 號）/);
+});
+
 test("同一部電梯同一天排兩次只列一次", () => {
   const twice = [item("a", "2026-12-15", "day"), item("a2", "2026-12-15", "day", { elevator_no: "3" })];
   const f = by(buildIndex(DS, SYNC, file(twice), DEC15), "ximen4");
@@ -129,7 +139,7 @@ test("同一部電梯同一天排兩次只列一次", () => {
 test("官網有電梯施工公告：捷運設施都提醒，其他設施不會", () => {
   const idx = buildIndex(DS, SYNC, file(ITEMS, true), DEC15);
   const unmatched = by(idx, "nomatch");
-  assert.deepEqual(unmatched.official!.construction, { name: "臺北捷運電梯施工公告", url: "https://example.org/construction" });
+  assert.deepEqual(unmatched.official!.construction, { name: "臺北捷運電梯施工公告", url: "https://example.org/construction", checked_at: null });
   assert.match(unmatched.status_note!, /捷運官網目前另有電梯施工公告/);
   assert.equal(unmatched.status, "unknown");
   assert.ok(by(idx, "BL11/G12").official!.construction);

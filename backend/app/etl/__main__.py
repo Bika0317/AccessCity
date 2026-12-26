@@ -37,7 +37,13 @@ def _print(entry: dict, key: str) -> None:
 def _notices(data: dict, status: dict, out: Path) -> bool:
     """公告要對應到設施，所以在設施來源同步完之後跑。"""
     ok = True
-    for entry in run_notices(data, status, out):
+    try:
+        entries = run_notices(data, status, out)
+    except Exception as exc:  # 公告出錯不能拖累設施資料存檔
+        logging.getLogger(__name__).error("官方公告同步失敗", exc_info=exc)
+        print(f"[失敗] 官方公告：{type(exc).__name__}（詳見日誌）")
+        return False
+    for entry in entries:
         mark = "成功" if entry["status"] == "success" else "失敗"
         counts = "、".join(f"{k} {entry[k]}" for k in ("rows", "elevator_matched", "station_only", "unmatched") if k in entry)
         print(f"[{mark}] 官方公告 {counts}".rstrip())

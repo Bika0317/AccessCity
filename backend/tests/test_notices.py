@@ -249,3 +249,75 @@ def test_run_notices_downloads_via_metadata(tmp_path, fixed_now, monkeypatch):
     res = run_notices({"facilities": FACILITIES}, {"sources": {}}, tmp_path)
     assert [r["status"] for r in res] == ["success", "success"]
     assert res[0]["rows"] == 4  # 兩個月的檔合併
+
+
+def test_exit_codes_with_letters_and_leading_zeros():
+    rows, issues, _ = parse_schedule(csv_bytes(
+        "1151201,Bannan Line(板南線),BL12(台北車站),EXM2(出口M2),1,1M(月檢),D(日保)",
+        "1151201,Bannan Line(板南線),BL11(西門站),EX04(出口04),2,1M(月檢),D(日保)",
+    ))
+    assert issues == []
+    assert (rows[0].location_kind, rows[0].exit_no) == ("EX", "M2")
+    assert rows[1].exit_no == "4"
+    items, _, _ = build_notices(rows, FACILITIES)
+    assert {n["station_code"]: n["elevator_key"] for n in items} == {"BL12": f"{EX}:tms", "BL11": f"{EX}:ximen1"}
+
+
+def test_exit_without_number_only_trusts_single_exit_label():
+    only_one = [fac(ST, "BR06", "mrt_station", "捷運麟光站"), fac(EX, "lg", "accessible_elevator", "捷運麟光站出口電梯", "出口1")]
+    rows, _, _ = parse_schedule(csv_bytes("1151216,Wenhu Line(文湖線),BR06(麟光站),EX(出口),3,1M(月檢),D(日保)"))
+    (n,), _, _ = build_notices(rows, only_one)
+    assert n["elevator_key"] is None and n["station_key"] == f"{ST}:BR06"  # 資料裡只有一部不代表真的只有一部
+
+
+def test_day_and_night_on_same_day_are_both_kept():
+    same = csv_bytes(
+        "1151215,Bannan Line(板南線),BL11(西門站),EX4(出口4),2,1M(月檢),N(夜保)",
+        "1151215,Bannan Line(板南線),BL11(西門站),EX4(出口4),2,1M(月檢),D(日保)",
+    )
+    rows, _, _ = parse_schedule(same)
+    items, counts, _ = build_notices(rows, FACILITIES)
+    assert sorted(n["slot"] for n in items) == [DAYTIME_SLOT, NIGHT_SLOT] and counts["duplicates"] == 0
+
+
+def test_parse_construction_is_strict():
+    title_only = "<html><title>電梯施工公告</title><nav>電梯施工公告</nav><p>目前暫無施工</p></html>"
+    assert parse_construction(title_only.encode()) is False
+    accessible = "<h2>電梯施工公告</h2><p>測試站出口1無障礙電梯重置施工，期間請改走出口2。</p>"
+    assert parse_construction(accessible.encode()) is True
+    with pytest.raises(ValueError):
+        parse_construction("<title>電梯施工公告</title><p>本頁更新中，敬請見諒</p>".encode())
+
+
+def test_merge_history_records_changes():
+    today = date(2026, 12, 20)
+    h1 = merge_history([], [_n("x", "2026-12-28", slot="night", elevator_key=None)], "T1", today)
+    h2 = merge_history(h1, [_n("x", "2026-12-28", slot="night", elevator_key="e1")], "T2", today)
+    assert h2[0]["changes"] == [{"changed_at": "T2", "before": {"elevator_key": None}}]
+    h3 = merge_history(h2, [_n("x", "2026-12-28", slot="night", elevator_key="e1")], "T3", today)
+    assert h3 == h2  # 沒變就不多記
+
+
+def test_run_notices_stable_across_days(tmp_path, fixed_now):
+    data = {"facilities": FACILITIES}
+    status = {"sources": {}}
+    run_notices(data, status, tmp_path, schedule_files=[csv_bytes(*ROWS)], skip_construction=True)
+    first = {p: (tmp_path / p).read_bytes() for p in ("notices.json", "status_history.json")}
+    fixed_now["now"] = datetime(2027, 1, 10, 2, 0, tzinfo=UTC)  # 排程日期都過了，官方檔還沒換
+    run_notices(data, status, tmp_path, schedule_files=[csv_bytes(*ROWS)], skip_construction=True)
+    assert {p: (tmp_path / p).read_bytes() for p in first} == first
+
+
+def test_corrupt_previous_file_does_not_crash_or_overwrite(tmp_path, fixed_now):
+    (tmp_path / "status_history.json").write_text('{"items": [', encoding="utf-8")  # 上次寫到一半
+    status = {"sources": {}}
+    res = run_notices({"facilities": FACILITIES}, status, tmp_path, schedule_files=[csv_bytes(*ROWS)], skip_construction=True)
+    assert all(r["status"] == "failed" for r in res)
+    assert (tmp_path / "status_history.json").read_text(encoding="utf-8") == '{"items": ['  # 歷史不會被蓋掉
+    assert not (tmp_path / "notices.json").exists()
+
+
+def test_oversized_download_is_rejected(tmp_path, fixed_now, monkeypatch):
+    monkeypatch.setattr(pipeline, "download", lambda url: b"x" * (notices.MAX_DOWNLOAD_BYTES + 1))
+    res = run_notices({"facilities": FACILITIES}, {"sources": {}}, tmp_path)
+    assert [r["status"] for r in res] == ["failed", "failed"] and "過大" in res[0]["error"]

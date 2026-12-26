@@ -65,6 +65,7 @@ export default function OfficialNotices({ info }: { info: OfficialInfo }) {
           <a className="text-link" href={info.construction.url} target="_blank" rel="noopener noreferrer">
             {info.construction.name}（另開視窗）
           </a>
+          <span className="block text-ink-soft">本站最後確認官網公告：{formatDateTime(info.construction.checked_at)}</span>
         </p>
       )}
     </div>

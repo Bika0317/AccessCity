@@ -22,6 +22,8 @@ export interface ScheduleItem {
   slot: "day" | "night" | null;
   slot_label: string | null;
   cycle: string | null;
+  line?: string | null;
+  station_code?: string;
   station_name: string;
   location: string;
   elevator_no: string;
@@ -39,11 +41,12 @@ export interface NoticesFile {
 
 type SyncTimes = { sources: Record<string, { last_success_at: string | null }> } | null;
 
-const TPE_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
+const TPE_DATE = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Taipei", year: "numeric", month: "2-digit", day: "2-digit" });
 
-/** 臺北當地日期 YYYY-MM-DD（不受使用者電腦時區影響） */
+/** 臺北當地日期 YYYY-MM-DD（不受使用者電腦時區影響；用 formatToParts 自己組，不依賴某個語系的日期格式） */
 export function taipeiDate(now: Date): string {
-  return TPE_DATE.format(now);
+  const part = (type: string) => TPE_DATE.formatToParts(now).find((p) => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
 function addDays(day: string, n: number): string {
@@ -62,14 +65,17 @@ export function slotText(n: Pick<OfficialNotice, "slot" | "slot_label">): string
   return n.slot === "day" ? "日間保養" : n.slot === "night" ? "夜間保養" : `保養（時段：${n.slot_label ?? "未提供"}）`;
 }
 
-/** 「出口1 電梯（3 號）」 */
-export function elevatorText(n: Pick<OfficialNotice, "location" | "elevator_no">): string {
-  return `${n.location}電梯（${n.elevator_no} 號）`;
+/** 「出口1電梯（3 號）」；車站層級加上線別，轉乘站兩條線的電梯才分得開 */
+export function elevatorText(n: Pick<OfficialNotice, "location" | "elevator_no" | "line" | "level">): string {
+  const line = n.level === "station" && n.line ? `${n.line} ` : "";
+  return `${line}${n.location}電梯（${n.elevator_no} 號）`;
 }
 
 function view(item: ScheduleItem, level: OfficialNotice["level"]): OfficialNotice {
   const { id, date, slot, slot_label, cycle, station_name, location, elevator_no, match_basis } = item;
-  return { id, date, slot, slot_label, cycle, station_name, location, elevator_no, level, match_basis };
+  const line = item.line ?? null;
+  const station_code = item.station_code ?? "";
+  return { id, date, slot, slot_label, cycle, line, station_code, station_name, location, elevator_no, level, match_basis };
 }
 
 function keyOf(f: Pick<FacilityDetail, "source_key" | "source_record_id">): string {
@@ -88,7 +94,7 @@ function byDate(a: OfficialNotice, b: OfficialNotice) {
 function dedupe(list: OfficialNotice[]): OfficialNotice[] {
   const seen = new Set<string>();
   return list.filter((n) => {
-    const k = `${n.date}|${n.slot}|${n.level === "station" ? `${n.location}|${n.elevator_no}` : ""}`;
+    const k = `${n.date}|${n.slot}|${n.level === "station" ? `${n.station_code}|${n.location}|${n.elevator_no}` : ""}`;
     if (seen.has(k)) return false;
     seen.add(k);
     return true;
@@ -128,7 +134,10 @@ export function applyNotices(index: FacilityDetail[], file: NoticesFile | null, 
   const items = file.schedule?.items ?? [];
   const source = file.sources.find((s) => s.key === SCHEDULE_SOURCE_KEY);
   const csource = file.sources.find((s) => s.key === CONSTRUCTION_SOURCE_KEY);
-  const construction = file.construction?.has_notice && csource ? { name: csource.name, url: csource.dataset_url } : null;
+  const construction =
+    file.construction?.has_notice && csource
+      ? { name: csource.name, url: csource.dataset_url, checked_at: sync?.sources[CONSTRUCTION_SOURCE_KEY]?.last_success_at ?? null }
+      : null;
   if (!items.length && !construction) return index;
 
   const today = taipeiDate(now);

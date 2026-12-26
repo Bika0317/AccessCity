@@ -49,6 +49,8 @@ export interface OfficialNotice {
   slot: "day" | "night" | null; // 日保／夜保；官方沒有公布確切時段
   slot_label: string | null;
   cycle: string | null; // 月檢、年檢
+  line: string | null;
+  station_code: string;
   station_name: string;
   location: string; // 出口1、月台、轉乘通道…
   elevator_no: string;
@@ -66,7 +68,7 @@ export interface OfficialInfo {
   today: OfficialNotice[];
   upcoming: OfficialNotice[]; // 之後的排程（最多 5 筆）
   recent: OfficialNotice[]; // 最近 30 天內已過的排程（最多 5 筆，新的在前）
-  construction: { name: string; url: string } | null; // 官網另有電梯施工公告（無法自動對應到個別電梯）
+  construction: { name: string; url: string; checked_at: string | null } | null; // 官網另有電梯施工公告（無法自動對應到個別電梯）
 }
 
 export interface FacilityDetail extends FacilitySummary {
