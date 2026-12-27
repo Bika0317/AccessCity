@@ -66,3 +66,38 @@ values ('report-photos', 'report-photos', false, 2097152, array['image/jpeg'])
 on conflict (id) do update
   set public = false, file_size_limit = 2097152, allowed_mime_types = array['image/jpeg'];
 -- storage.objects 預設已開啟 RLS；這裡不建立任何 policy，照片只能由中繼站上傳、產生短期連結。
+
+-- ───────────────────────── 第 6 步：管理員後台 ─────────────────────────
+-- 管理員名單：只有列在這裡的 Supabase Auth 使用者能登入後台。
+-- 帳號在 Authentication → Users → Add user 建立（自己設密碼），再執行：
+--   insert into public.admins (user_id, email)
+--   select id, email from auth.users where email = '你的 Email'
+--   on conflict (user_id) do nothing;
+create table if not exists public.admins (
+  user_id    uuid primary key references auth.users (id) on delete cascade,
+  email      text,
+  created_at timestamptz not null default now()
+);
+alter table public.admins enable row level security;
+revoke all on public.admins from anon, authenticated;
+grant select on public.admins to service_role; -- 中繼站只讀名單；新增或移除管理員在 SQL Editor 做
+
+-- AI 使用紀錄：中繼站每次呼叫 Groq 記一筆。只記功能、結果、token 數與耗時，不記使用者問的內容。
+create table if not exists public.ai_usage (
+  id                bigint generated always as identity primary key,
+  created_at        timestamptz not null default now(),
+  feature           text not null check (feature in ('chat','ask','reports','other')),
+  outcome           text not null check (outcome in ('ok','busy','upstream','no_key','error')),
+  http_status       int,
+  model             text check (char_length(model) <= 80),
+  prompt_tokens     int,
+  completion_tokens int,
+  total_tokens      int,
+  latency_ms        int,
+  retried           boolean not null default false -- 被限流後等候重試過一次
+);
+create index if not exists ai_usage_created_idx on public.ai_usage (created_at desc);
+alter table public.ai_usage enable row level security;
+revoke all on public.ai_usage from anon, authenticated;
+grant select, insert, delete on public.ai_usage to service_role;
+grant usage on sequence public.ai_usage_id_seq to service_role;

@@ -16,7 +16,7 @@ from pathlib import Path
 from app.etl.adapters.registry import ADAPTERS
 from app.etl.adapters.taipei_mrt_accessibility import load_station_coords
 from app.etl.notices import run_notices
-from app.etl.pipeline import FIXTURE_SUFFIX, OUT_DIR, load, run_sync, save
+from app.etl.pipeline import FIXTURE_SUFFIX, OUT_DIR, _iso, _now, load, record_run, run_sync, save
 
 FIXTURE_DIR = Path(__file__).resolve().parents[3] / "data" / "fixtures"
 FIXTURES = {
@@ -73,6 +73,7 @@ def main() -> int:
         p.error("--file 只能搭配 --source 使用")
 
     data, status = load(args.out)
+    started_at = _iso(_now())
     ok = True
     if args.cmd == "sync":
         coords = load_station_coords(args.station_coords) if args.station_coords else None
@@ -104,6 +105,9 @@ def main() -> int:
         for k in test_keys:
             status["sources"].pop(k, None)
         print(f"已刪除 {len(test_keys)} 個測試資料來源")
+    if args.cmd in ("sync", "notices"):
+        cmd = "sync --all" if args.cmd == "sync" and args.all else ("notices" if args.cmd == "notices" else f"sync --source {args.source}")
+        record_run(status, started_at, cmd, ok)
     save(data, status, args.out)
     return 0 if ok else 1
 

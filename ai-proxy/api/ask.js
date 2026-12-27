@@ -79,7 +79,7 @@ export async function POST(request) {
       ...(FITS.has(c?.fit) ? { fit: c.fit, fit_note: String(c?.fit_note ?? "").slice(0, 60) } : {}),
     }));
     const modeLine = typeof mode === "string" && Object.hasOwn(MODES, mode) ? `\n使用者模式：${MODES[mode]}` : "";
-    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}${modeLine}\n候選：${JSON.stringify(list)}\nreason 必須用這個語言寫：${replyLanguage(message)}`);
+    const out = await groqJson(PICK_SYSTEM, `需求：${message.trim()}${modeLine}\n候選：${JSON.stringify(list)}\nreason 必須用這個語言寫：${replyLanguage(message)}`, "ask");
     if (!out) return json({ error: "upstream" }, 502);
     const ids = new Set(list.map((c) => c.id));
     const picks = (Array.isArray(out.picks) ? out.picks : [])
@@ -89,7 +89,7 @@ export async function POST(request) {
     return json({ picks });
   }
 
-  const out = await groqJson(SYSTEM, `${message.trim()}\n\n（reply 必須用這個語言寫：${replyLanguage(message)}）`);
+  const out = await groqJson(SYSTEM, `${message.trim()}\n\n（reply 必須用這個語言寫：${replyLanguage(message)}）`, "ask");
   if (!out) return json({ error: "upstream" }, 502);
   const types = (Array.isArray(out.types) ? out.types : []).filter((t) => t in TYPES).slice(0, 3);
   const reply = typeof out.reply === "string" ? out.reply.slice(0, 200) : "";

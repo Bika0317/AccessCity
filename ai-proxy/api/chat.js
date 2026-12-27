@@ -260,9 +260,9 @@ export async function POST(request) {
     reasoning_effort: "low",
     temperature: 0.2,
   });
-  let out = await groqRequest(payload(final ? { type: "function", function: { name: "answer" } } : "required"), { timeoutMs: 20000 });
+  let out = await groqRequest(payload(final ? { type: "function", function: { name: "answer" } } : "required"), { timeoutMs: 20000, feature: "chat" });
   // 萬一模型不接受指定工具：改由模型自己決定，再試一次
-  if (out.error === "upstream" && out.status === 400 && /tool_choice/i.test(out.detail ?? "")) out = await groqRequest(payload("auto"), { timeoutMs: 20000 });
+  if (out.error === "upstream" && out.status === 400 && /tool_choice/i.test(out.detail ?? "")) out = await groqRequest(payload("auto"), { timeoutMs: 20000, feature: "chat" });
 
   if (out.error === "busy") return json({ error: "busy", retry_after: out.retryAfter ?? null }, 503);
   if (out.error === "no_key") return json({ error: "not configured" }, 503);
