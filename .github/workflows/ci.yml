@@ -37,6 +37,35 @@ jobs:
       - run: npm test
       - run: npm run build
 
+  # 版面測試：用真的瀏覽器量每個功能頁在寬螢幕、筆電、平板、手機是否鋪滿視窗，截圖上傳成 artifact
+  e2e-layout:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      E2E_STATIC: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npx playwright test e2e/layout.spec.ts --project=desktop
+      # 其他畫面測試有些要連外部服務（AI 中繼站、步行時間），先跑來看結果，不擋合併
+      - run: npx playwright test e2e/home.spec.ts
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: layout-screens
+          path: frontend/test-results/
+          retention-days: 7
+
   ai-proxy:
     runs-on: ubuntu-latest
     defaults:

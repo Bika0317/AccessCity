@@ -8,6 +8,7 @@ import AssistantPanel from "@/components/AssistantPanel";
 import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import ModePicker from "@/components/ModePicker";
+import SiteNav from "@/components/SiteNav";
 import { ApiError, fetchAlternatives, fetchDashboard, fetchFacility, fetchGeojson, fetchIndex, fetchNearby, fetchOverview } from "@/lib/api";
 import { cacheKey, cachedTurn, proxyCaller, rememberTurn, runAssistant, type AppliedSearch, type AssistantContext, type Turn, type UserLocation } from "@/lib/assistant";
 import type { Dashboard, UnusableItem } from "@/lib/dashboard";
@@ -17,6 +18,7 @@ import { AI_ENABLED, AI_ENDPOINT, walkTimes, wheelchairRoute, type Walk, type Wh
 import { evaluate, isPersonalized, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
 import { isUnusable, type AlternativesResult } from "@/lib/alternatives";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
+import { hashFor, viewFromHash, type View } from "@/lib/views";
 
 const MapView = dynamic(() => import("@/components/MapView"), {
   ssr: false,
@@ -49,8 +51,36 @@ export default function HomePage() {
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [dashboardKey, setDashboardKey] = useState(0);
 
+  // ---- 目前在哪個功能頁（網址 #hash 記住，瀏覽器上一頁也能回去）----
+  const [view, setView] = useState<View>("home");
+  const started = view === "map"; // 進到地圖與清單
+  const go = useCallback((v: View) => {
+    const target = hashFor(v);
+    if (window.location.hash !== target) {
+      window.history.pushState(null, "", window.location.pathname + window.location.search + target);
+    }
+    setView(v);
+    if (v !== "map") {
+      window.scrollTo({ top: 0 });
+      // 換頁後把焦點移到內容開頭，鍵盤與螢幕報讀使用者才知道畫面換了（地圖頁另外處理）
+      requestAnimationFrame(() => document.getElementById("main")?.focus({ preventScroll: true }));
+    }
+  }, []);
+  useEffect(() => {
+    const sync = () => {
+      const v = viewFromHash(window.location.hash);
+      if (v) setView(v); // 「跳到主要內容」的 #main 不是換頁
+    };
+    sync();
+    window.addEventListener("popstate", sync);
+    window.addEventListener("hashchange", sync);
+    return () => {
+      window.removeEventListener("popstate", sync);
+      window.removeEventListener("hashchange", sync);
+    };
+  }, []);
+
   // ---- 首頁問句 ----
-  const [started, setStarted] = useState(false);
   const [asking, setAsking] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]); // AI 出行助理的對話（最近 10 輪）
   const [walks, setWalks] = useState<Record<number, Walk>>({});
@@ -333,7 +363,7 @@ export default function HomePage() {
     setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
-    setStarted(true);
+    go("map");
     setPendingSelect(f.id);
   };
 
@@ -359,7 +389,7 @@ export default function HomePage() {
     setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
-    setStarted(true);
+    go("map");
   };
 
   const toggleType = (t: FacilityType) =>
@@ -387,7 +417,7 @@ export default function HomePage() {
     setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
-    setStarted(true);
+    go("map");
   };
 
   // ---- AI 出行助理：Groq 決定查什麼，工具在瀏覽器用本站資料執行；失敗時改用關鍵字＋本站排序 ----
@@ -421,7 +451,7 @@ export default function HomePage() {
     setAsking(true);
     setSelected(null);
     setFiltersOpen(false);
-    setStarted(true);
+    go("map");
     const ctx: AssistantContext = {
       location: opts.location ?? userLocationFor(loc, center),
       mode,
@@ -468,9 +498,11 @@ export default function HomePage() {
     [lastTurn],
   );
 
-  if (!started && !overviewError) {
+  if (view !== "map" && !overviewError) {
     return overview ? (
       <HomeSearch
+        view={view}
+        onNavigate={go}
         mode={saved.mode}
         customNeeds={saved.customNeeds}
         onModeChange={changeMode}
@@ -490,7 +522,10 @@ export default function HomePage() {
         onOpenFacility={openFacility}
       />
     ) : (
-      <p className="surface-gradient flex h-dvh items-center justify-center text-ink-soft">資料載入中…</p>
+      <div className="surface-gradient flex min-h-dvh flex-col">
+        <SiteNav current={view} onNavigate={go} />
+        <p className="flex flex-1 items-center justify-center text-ink-soft">資料載入中…</p>
+      </div>
     );
   }
 
@@ -518,20 +553,13 @@ export default function HomePage() {
 
   return (
     <div className="flex h-dvh flex-col bg-mist">
-      <header className="surface-gradient flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line px-4 py-2 md:px-6">
-        <button type="button" onClick={() => setStarted(false)} className="min-h-11 text-left text-lg font-bold">
-          AccessCity 城市無礙通
-          <span className="sr-only">（回首頁）</span>
-        </button>
-        {overview && (
-          <p className="hidden text-sm text-ink-soft md:block">
-            共 {overview.total_active.toLocaleString()} 筆設施・資料更新 {formatDateTime(overview.last_data_update)}
-          </p>
-        )}
-        <button type="button" onClick={() => setStarted(false)} className="btn-quiet min-h-10 text-sm md:hidden">
-          重新提問
-        </button>
-      </header>
+      {/* 返回箭頭：看設施資訊卡時回到清單，看清單時回首頁 */}
+      <SiteNav
+        current="map"
+        onNavigate={go}
+        back={selected ? { label: "返回設施清單", onClick: backToList } : { label: "返回首頁", onClick: () => go("home") }}
+      />
+      <h1 className="sr-only">地圖找設施</h1>
 
       {overview?.has_test_data && (
         <p role="note" className="border-b border-orange-300 bg-orange-50 px-4 py-1.5 text-sm text-orange-900">
@@ -549,7 +577,7 @@ export default function HomePage() {
           id="main"
           ref={mainRef}
           tabIndex={-1}
-          className="order-2 min-h-0 flex-1 overflow-y-auto bg-white md:order-1 md:m-4 md:mr-0 md:w-[420px] md:flex-none md:rounded-2xl md:border md:border-line md:shadow-sm"
+          className="order-2 min-h-0 flex-1 overflow-y-auto bg-white md:order-1 md:m-4 md:mr-0 md:w-[420px] md:flex-none xl:w-[460px] md:rounded-2xl md:border md:border-line md:shadow-sm"
         >
           {overviewError && !overview ? (
             <div role="alert" className="m-4 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
@@ -801,6 +829,11 @@ export default function HomePage() {
                 {personalized && !loading && items.length > 0 && (
                   <p className="px-4 text-sm text-ink-soft">
                     依「{mode.label}」需求排序：符合的在前，資料不足其次，不符合在後；同一級再依距離。
+                  </p>
+                )}
+                {overview && (
+                  <p className="px-4 text-sm text-ink-soft">
+                    全市共 {overview.total_active.toLocaleString()} 筆設施・資料更新 {formatDateTime(overview.last_data_update)}
                   </p>
                 )}
                 {hasUnknown && !loading && (

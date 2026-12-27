@@ -21,7 +21,7 @@ import type { FacilityDetail } from "@/lib/types";
 const ENDPOINT = reportsEndpoint(AI_ENDPOINT);
 
 const STATUS_BADGE: Record<PublicReport["status"], string> = {
-  pending: "bg-slate-100 text-slate-800 border-slate-500",
+  pending: "bg-stone-100 text-stone-800 border-stone-500",
   approved: "bg-amber-100 text-amber-900 border-amber-700",
   rejected: "bg-zinc-200 text-zinc-900 border-zinc-700",
   resolved: "bg-green-100 text-green-900 border-green-700",
@@ -172,7 +172,7 @@ export default function ReportSection({ facility }: { facility: FacilityDetail }
               id={`${uid}-type`}
               value={issueType}
               onChange={(e) => setIssueType(e.target.value as IssueType | "")}
-              className="mt-1 min-h-11 w-full rounded border border-slate-400 bg-white px-2"
+              className="mt-1 min-h-11 w-full rounded border border-stone-400 bg-white px-2"
               required
             >
               <option value="">請選擇</option>
@@ -195,7 +195,7 @@ export default function ReportSection({ facility }: { facility: FacilityDetail }
               rows={4}
               maxLength={LIMITS.descMax}
               aria-describedby={`${uid}-desc-hint`}
-              className="mt-1 w-full rounded border border-slate-400 bg-white px-2 py-1.5"
+              className="mt-1 w-full rounded border border-stone-400 bg-white px-2 py-1.5"
               placeholder="例如：2 號出口電梯停用，貼有暫停使用告示"
               required
             />
@@ -215,7 +215,7 @@ export default function ReportSection({ facility }: { facility: FacilityDetail }
               accept="image/*"
               onChange={onPhoto}
               aria-describedby={`${uid}-photo-hint`}
-              className="mt-1 block w-full text-sm file:mr-3 file:min-h-11 file:rounded file:border file:border-slate-400 file:bg-white file:px-3"
+              className="mt-1 block w-full text-sm file:mr-3 file:min-h-11 file:rounded file:border file:border-stone-400 file:bg-white file:px-3"
             />
             <p id={`${uid}-photo-hint`} className="text-sm text-ink-soft">
               請避免拍到人臉與車牌。照片會縮小並移除拍攝位置資料，審核通過後才公開。

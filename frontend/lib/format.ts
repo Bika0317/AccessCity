@@ -17,19 +17,20 @@ export const TYPE_ORDER: FacilityType[] = [
 
 // 色彩只是輔助，畫面上一定同時有文字標籤（不只靠顏色辨識）
 // 色相彼此分開；地圖上另有單字標籤，不只靠顏色
+// 莫蘭迪色調（低飽和），但都夠深：對白色至少 4.6:1，點上的白字仍看得清楚
 export const TYPE_COLORS: Record<FacilityType, string> = {
-  accessible_toilet: "#1d4ed8",
-  public_toilet: "#0f766e",
-  mrt_station: "#7c3aed",
-  accessible_elevator: "#a16207",
-  drinking_fountain: "#be185d",
-  accessible_parking: "#15803d",
-  family_toilet: "#c2410c",
-  accessible_ramp: "#57534e",
-  park_entrance: "#4d7c0f",
-  market_accessible: "#4338ca",
-  aed: "#b91c1c",
-  water_refill: "#0e7490",
+  accessible_toilet: "#4f6a8a",
+  public_toilet: "#4d7a72",
+  mrt_station: "#7a6290",
+  accessible_elevator: "#8a6a3a",
+  drinking_fountain: "#9c5b6e",
+  accessible_parking: "#5c7a4f",
+  family_toilet: "#a35f45",
+  accessible_ramp: "#6b625a",
+  park_entrance: "#6f7a3e",
+  market_accessible: "#5a5f8f",
+  aed: "#a0453f",
+  water_refill: "#3f7685",
 };
 
 export const TYPE_SHORT: Record<FacilityType, string> = {
@@ -52,13 +53,13 @@ export const STATUS_STYLE: Record<FacilityStatus, string> = {
   abnormal: "bg-red-100 text-red-900 border-red-700",
   maintenance: "bg-amber-100 text-amber-900 border-amber-700",
   suspended: "bg-zinc-200 text-zinc-900 border-zinc-700",
-  unknown: "bg-slate-100 text-slate-800 border-slate-500",
+  unknown: "bg-stone-100 text-stone-800 border-stone-500",
 };
 
 // 個人化模式的符合程度；標籤文字本身就寫出「符合／資料不足／不符合」，不只靠顏色
 export const FIT_STYLE: Record<"match" | "unknown" | "mismatch" | "none", string> = {
   match: "bg-green-50 text-green-900 border-green-700",
-  unknown: "bg-white text-slate-800 border-slate-500 border-dashed",
+  unknown: "bg-white text-stone-800 border-stone-500 border-dashed",
   mismatch: "bg-red-50 text-red-900 border-red-700",
   none: "",
 };
@@ -66,7 +67,7 @@ export const FIT_STYLE: Record<"match" | "unknown" | "mismatch" | "none", string
 // 資料可信度；標籤文字寫出「高／中／低」與分數，不只靠顏色
 export const QUALITY_STYLE: Record<"high" | "medium" | "low", string> = {
   high: "bg-green-50 text-green-900 border-green-700",
-  medium: "bg-white text-slate-800 border-slate-500",
+  medium: "bg-white text-stone-800 border-stone-500",
   low: "bg-amber-50 text-amber-900 border-amber-700",
 };
 

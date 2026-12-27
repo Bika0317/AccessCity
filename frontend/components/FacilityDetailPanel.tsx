@@ -47,7 +47,7 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, sta
       <button
         type="button"
         onClick={onBack}
-        className="mb-2 min-h-11 rounded border border-slate-400 px-3 py-2 font-semibold text-slate-900 hover:bg-mist"
+        className="mb-2 min-h-11 rounded border border-stone-400 px-3 py-2 font-semibold text-stone-900 hover:bg-mist"
       >
         ← 回到設施清單
       </button>

@@ -36,7 +36,7 @@ export default function FacilityList({ items, selectedId, onSelect, walks = {}, 
             onClick={() => onSelect(f.id)}
             aria-current={selectedId === f.id ? "true" : undefined}
             className={`flex min-h-11 w-full items-start gap-3 px-4 py-3 text-left hover:bg-mist ${
-              selectedId === f.id ? "bg-mist shadow-[inset_4px_0_0_#1c2430]" : ""
+              selectedId === f.id ? "bg-mist shadow-[inset_4px_0_0_#7a5d52]" : ""
             }`}
           >
             <span

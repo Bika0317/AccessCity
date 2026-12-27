@@ -2,10 +2,15 @@ import { expect, test } from "@playwright/test";
 
 // 先跑過同步（public/data/ 有資料），再啟動網站（npm run dev，或部署後設定 E2E_BASE_URL）
 
-// 首頁先選一種設施，進到地圖與清單
+// 「各類設施」頁先選一種設施，進到地圖與清單
 async function openList(page: import("@playwright/test").Page) {
-  await page.goto("./");
+  await page.goto("./#categories");
   await page.getByRole("button", { name: /公共飲水機/ }).click();
+}
+
+// 頂部功能橫幅
+function navLink(page: import("@playwright/test").Page, name: string) {
+  return page.getByRole("navigation", { name: "主要功能" }).getByRole("link", { name, exact: true });
 }
 
 test("首頁打一句話就找到設施（有 Groq 用 Groq，沒有用關鍵字）", async ({ page }) => {
@@ -40,7 +45,7 @@ test("全部取消勾選時顯示提示，而不是一直顯示搜尋中", async
 });
 
 test("可以只用鍵盤操作清單", async ({ page }) => {
-  await page.goto("./");
+  await page.goto("./#categories");
   await page.getByRole("button", { name: /公共飲水機/ }).focus();
   await page.keyboard.press("Enter");
   await expect(page.locator("#main")).toBeFocused(); // 進到結果後焦點在清單區
@@ -93,7 +98,9 @@ test("選輪椅模式：清單依需求排序並標示符合程度，資訊卡�
   await page.goto("./");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
+  await navLink(page, "需求模式").click();
   await page.getByRole("radio", { name: /輪椅使用者/ }).check();
+  await navLink(page, "各類設施").click();
   await page.getByRole("button", { name: /無障礙廁所/ }).click();
   const first = page.locator("[data-facility-id]").first();
   await expect(first).toBeVisible();
@@ -104,11 +111,12 @@ test("選輪椅模式：清單依需求排序並標示符合程度，資訊卡�
   await expect(page.getByText("無障礙廁座", { exact: false }).first()).toBeVisible();
 
   await page.reload();
+  await navLink(page, "需求模式").click();
   await expect(page.getByRole("radio", { name: /輪椅使用者/ })).toBeChecked();
 });
 
 test("模式可以只用鍵盤切換（方向鍵），視障模式放大字體，切回一般模式就恢復", async ({ page }) => {
-  await page.goto("./");
+  await page.goto("./#modes");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   const general = page.getByRole("radio", { name: /一般市民/ });
@@ -122,7 +130,7 @@ test("模式可以只用鍵盤切換（方向鍵），視障模式放大字體�
 });
 
 test("結果頁切換到嬰兒車模式後，類型與排序跟著改；自訂模式可以勾需求", async ({ page }) => {
-  await page.goto("./");
+  await page.goto("./#categories");
   await page.evaluate(() => localStorage.clear());
   await page.reload();
   await page.getByRole("button", { name: /公共飲水機/ }).click();
@@ -166,16 +174,49 @@ test("按「這個不能用」用鍵盤就能找到替代設施，焦點移到�
   await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
 });
 
-test("首頁資料概況：看得到設施數量、狀態統計、最近異常或維修、資料更新時間", async ({ page }) => {
+test("資料概況頁：看得到設施數量、狀態統計、最近異常或維修、資料更新時間", async ({ page }) => {
   await page.goto("./");
-  await expect(page.getByRole("heading", { level: 2, name: "資料概況" })).toBeVisible();
+  await navLink(page, "資料概況").click();
+  await expect(page.getByRole("heading", { level: 1, name: "資料概況" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "設施狀態統計" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "最近異常或維修" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "資料更新時間" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "各類設施數量" })).toBeVisible();
   await expect(page.getByText(/狀態未知/).first()).toBeVisible();
   // 手機寬度也不會出現橫向捲動
   await page.setViewportSize({ width: 375, height: 800 });
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
   expect(overflow).toBe(false);
+});
+
+test("頂部橫幅列出各功能，點進去有返回箭頭，瀏覽器上一頁也能回來", async ({ page }) => {
+  await page.goto("./");
+  const nav = page.getByRole("navigation", { name: "主要功能" });
+  await expect(nav.getByRole("link")).toHaveText(["AI 出行助理", "地圖找設施", "需求模式", "資料概況", "各類設施"]);
+  await expect(navLink(page, "AI 出行助理")).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("button", { name: "返回首頁" })).toHaveCount(0); // 首頁不用返回
+
+  await navLink(page, "各類設施").click();
+  await expect(page).toHaveURL(/#categories$/);
+  await expect(page.getByRole("heading", { level: 1, name: "各類設施數量" })).toBeVisible();
+  await expect(navLink(page, "各類設施")).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "返回首頁" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "今天想要找什麼設施？" })).toBeVisible();
+
+  await page.getByRole("button", { name: /需求模式/ }).click(); // 首頁的功能入口卡片
+  await expect(page.getByRole("heading", { level: 1, name: "需求模式" })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole("heading", { level: 1, name: "今天想要找什麼設施？" })).toBeVisible();
+});
+
+test("地圖頁的返回箭頭：資訊卡回到清單，清單回到首頁", async ({ page }) => {
+  await openList(page);
+  await expect(navLink(page, "地圖找設施")).toHaveAttribute("aria-current", "page");
+  const first = page.locator("[data-facility-id]").first();
+  const id = await first.getAttribute("data-facility-id");
+  await first.click();
+  await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
+  await page.getByRole("button", { name: "返回設施清單" }).click();
+  await expect(page.locator(`[data-facility-id="${id}"]`)).toBeVisible();
+  await page.getByRole("button", { name: "返回首頁" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "今天想要找什麼設施？" })).toBeVisible();
 });

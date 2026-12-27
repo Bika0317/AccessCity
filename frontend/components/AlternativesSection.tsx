@@ -121,7 +121,7 @@ export default function AlternativesSection({
                           </span>
                           <span className="sr-only">{alternativeSummary(a, allUnknown)}</span>
                           <span aria-hidden="true" className="mt-1 flex flex-wrap gap-2 text-sm">
-                            <span className="rounded border border-slate-700 px-1.5 py-0.5">推薦分數 {a.score}</span>
+                            <span className="rounded border border-stone-700 px-1.5 py-0.5">推薦分數 {a.score}</span>
                             {a.evaluation.fit === "match" && (
                               <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE.match}`}>符合需求</span>
                             )}
@@ -129,7 +129,7 @@ export default function AlternativesSection({
                               <span className={`rounded border px-1.5 py-0.5 ${FIT_STYLE.unknown}`}>需求資料不足</span>
                             )}
                             {a.statusUnknown && !allUnknown && (
-                              <span className="rounded border border-slate-500 bg-slate-100 px-1.5 py-0.5 text-slate-800">
+                              <span className="rounded border border-stone-500 bg-stone-100 px-1.5 py-0.5 text-stone-800">
                                 狀態未知
                               </span>
                             )}

@@ -16,7 +16,7 @@ maplibregl.setWorkerUrl(new URL("../node_modules/maplibre-gl/dist/maplibre-gl-wo
 const FALLBACK_STYLE: StyleSpecification = {
   version: 8,
   sources: {},
-  layers: [{ id: "bg", type: "background", paint: { "background-color": "#e8eef3" } }],
+  layers: [{ id: "bg", type: "background", paint: { "background-color": "#efe9e1" } }],
 };
 
 interface Props {
@@ -44,7 +44,7 @@ const typeColorExpr = [
   "match",
   ["get", "type"],
   ...Object.entries(TYPE_COLORS).flat(),
-  "#475569",
+  "#6b625a",
 ] as unknown as maplibregl.ExpressionSpecification;
 
 const typeShortExpr = [
@@ -113,7 +113,7 @@ export default function MapView({
           type: "line",
           source: "route",
           layout: { "line-cap": "round", "line-join": "round" },
-          paint: { "line-color": "#1c2430", "line-width": 6, "line-opacity": 0.85 },
+          paint: { "line-color": "#3b302a", "line-width": 6, "line-opacity": 0.85 },
         });
         // 施工範圍：橘色，面、線、點三種幾何都畫
         m.addSource("construction", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
@@ -151,7 +151,7 @@ export default function MapView({
           source: "facilities",
           filter: ["has", "point_count"],
           paint: {
-            "circle-color": "#334155",
+            "circle-color": "#5b4a40",
             "circle-radius": ["step", ["get", "point_count"], 16, 20, 22, 100, 28],
             "circle-stroke-width": 3,
             "circle-stroke-color": "#ffffff",
@@ -201,7 +201,7 @@ export default function MapView({
             "circle-radius": 17,
             "circle-color": "rgba(0,0,0,0)",
             "circle-stroke-width": 4,
-            "circle-stroke-color": "#0f172a",
+            "circle-stroke-color": "#3b302a",
           },
         });
         // AI 推薦：黑底白字編號的大圓點，畫在最上層，和清單編號一致
@@ -210,7 +210,7 @@ export default function MapView({
           id: "picks",
           type: "circle",
           source: "picks",
-          paint: { "circle-radius": 15, "circle-color": "#1c2430", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" },
+          paint: { "circle-radius": 15, "circle-color": "#3b302a", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" },
         });
         if (hasGlyphs) {
           m.addLayer({
@@ -347,7 +347,7 @@ export default function MapView({
     <div className="relative h-full w-full">
       <div ref={container} className="h-full w-full" />
       {baseMapFailed && (
-        <p className="absolute left-2 top-2 rounded bg-white/95 px-3 py-1 text-sm text-slate-800 shadow">
+        <p className="absolute left-2 top-2 rounded bg-white/95 px-3 py-1 text-sm text-stone-800 shadow">
           底圖載入失敗，僅顯示設施位置
         </p>
       )}

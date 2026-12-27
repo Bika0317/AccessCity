@@ -10,11 +10,11 @@ interface Props {
 
 // 狀態條的顏色只是輔助，旁邊的圖例一定寫出狀態名稱、筆數與比例
 const BAR_COLOR: Record<FacilityStatus, string> = {
-  normal: "bg-green-700",
-  maintenance: "bg-amber-500",
-  abnormal: "bg-red-700",
-  suspended: "bg-zinc-600",
-  unknown: "bg-slate-300",
+  normal: "bg-[#5f7f5a]", // 灰綠
+  maintenance: "bg-[#c49a4a]", // 土黃
+  abnormal: "bg-[#a4473f]", // 磚紅
+  suspended: "bg-[#6b625a]", // 灰褐
+  unknown: "bg-stone-300",
 };
 
 function Time({ iso }: { iso: string | null }) {
@@ -77,7 +77,7 @@ function SourceRow({ s }: { s: SourceSync }) {
   );
 }
 
-// 首頁「資料概況」：手機一欄往下排，桌機兩欄；每一塊都有標題，螢幕報讀可用標題跳讀
+// 「資料概況」頁：手機一欄往下排，桌機兩欄、寬螢幕三欄鋪滿；每一塊都有標題，螢幕報讀可用標題跳讀
 export default function HomeDashboard({ data, onOpenFacility }: Props) {
   const { schedule } = data;
   const problems = data.sources.filter((s) => s.ok === false || s.stale);
@@ -86,13 +86,13 @@ export default function HomeDashboard({ data, onOpenFacility }: Props) {
   const shownStatus = data.by_status.filter((s) => s.count > 0);
 
   return (
-    <section aria-labelledby="dash-h" className="mt-10 text-left md:mt-12">
-      <h2 id="dash-h" className="font-semibold md:text-center md:text-sm md:tracking-[0.15em] md:text-ink-soft">
+    <section aria-labelledby="dash-h" className="text-left">
+      <h1 id="dash-h" className="text-2xl font-bold leading-tight md:text-3xl">
         資料概況
-      </h2>
-      <p className="mt-1 text-sm text-ink-soft md:text-center">今天是 {dayLabel(data.today)}・資料每小時自動同步</p>
+      </h1>
+      <p className="mt-1 text-ink-soft">今天是 {dayLabel(data.today)}・資料每小時自動同步</p>
 
-      <dl className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-4">
+      <dl className="mt-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <div className="card p-4">
           <dt className="text-sm text-ink-soft">設施總數</dt>
           <dd className="mt-1 text-2xl font-bold tabular-nums">{data.total.toLocaleString()}</dd>
@@ -131,7 +131,7 @@ export default function HomeDashboard({ data, onOpenFacility }: Props) {
         </div>
       </dl>
 
-      <div className="mt-3 grid gap-3 md:grid-cols-2">
+      <div className="mt-3 grid items-start gap-3 lg:grid-cols-2 2xl:grid-cols-3">
         <section aria-labelledby="dash-status-h" className="card p-4">
           <h3 id="dash-status-h" className="font-semibold">
             設施狀態統計
@@ -195,9 +195,8 @@ export default function HomeDashboard({ data, onOpenFacility }: Props) {
             </details>
           )}
         </section>
-      </div>
 
-      <section aria-labelledby="dash-recent-h" className="card mt-3 p-4">
+      <section aria-labelledby="dash-recent-h" className="card p-4 lg:col-span-2 2xl:col-span-1">
         <h3 id="dash-recent-h" className="font-semibold">
           最近異常或維修
         </h3>
@@ -267,6 +266,7 @@ export default function HomeDashboard({ data, onOpenFacility }: Props) {
           <p className="mt-2 text-sm font-semibold text-amber-900">捷運官網目前另有電梯施工公告，本站無法自動對應到個別電梯，出發前請查看官網。</p>
         )}
       </section>
+      </div>
     </section>
   );
 }

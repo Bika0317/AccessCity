@@ -1,12 +1,20 @@
 @import "tailwindcss";
 @import "maplibre-gl/dist/maplibre-gl.css";
 
-/* 簡約風格：淺灰底＋深石板藍灰的小漸層，不用圖示，只靠字重與留白分層 */
+/* 莫蘭迪暖色系：低飽和的米杏底＋灰褐文字。莫蘭迪色本身對比低，
+   所以文字與按鈕另外加深，對白底、米底都至少 4.5:1（WCAG AA）；
+   淡色（rose、sage、sand）只當裝飾色塊，不放文字 */
 @theme {
-  --color-ink: #1c2430;
-  --color-ink-soft: #3a4656;
-  --color-mist: #eef0f3;
-  --color-line: #d9dde3;
+  --color-ink: #3b302a; /* 主要文字：對米底 11:1 */
+  --color-ink-soft: #5e524a; /* 次要文字：對米底 6.6:1、對白底 7.5:1 */
+  --color-mist: #f4efe9; /* 頁面底色：暖米灰 */
+  --color-line: #ddd3c8; /* 分隔線 */
+  --color-accent: #7a5d52; /* 灰褐陶土色：按鈕、目前所在功能；白字 6:1 */
+  --color-accent-soft: #efe6dc; /* 滑過時的淡底 */
+  --color-rose: #c9a9a0; /* 裝飾：灰玫瑰 */
+  --color-sage: #a7b09a; /* 裝飾：灰綠 */
+  --color-sand: #dccbb6; /* 裝飾：沙色 */
+  --color-clay: #b99683; /* 裝飾：陶土 */
 }
 
 :root {
@@ -30,10 +38,10 @@ body {
   /* 主要按鈕：深色小漸層 */
   .btn-primary {
     @apply inline-flex min-h-11 items-center justify-center rounded-lg px-5 font-semibold text-white shadow-sm transition;
-    background-image: linear-gradient(135deg, #2b3646 0%, #1c2430 100%);
+    background-image: linear-gradient(135deg, #8a665a 0%, #6f4f45 100%); /* 白字 5.1～7.3:1 */
   }
   .btn-primary:hover {
-    background-image: linear-gradient(135deg, #3a4656 0%, #252f3d 100%);
+    background-image: linear-gradient(135deg, #7a5d52 0%, #5f443b 100%);
   }
   .btn-primary:disabled {
     @apply opacity-60;
@@ -46,9 +54,20 @@ body {
   .card {
     @apply rounded-2xl border border-line bg-white;
   }
-  /* 首頁與頂列背景：由淺灰到稍深灰的極淡漸層 */
+  /* 頁面背景：由淺米到稍深的杏灰，極淡漸層 */
   .surface-gradient {
-    background-image: linear-gradient(180deg, #f6f7f9 0%, #e7eaee 100%);
+    background-image: linear-gradient(180deg, #f8f4ef 0%, #ede5db 100%);
+  }
+  /* 頂部功能橫幅 */
+  .nav-bar {
+    @apply border-b border-line;
+    background-image: linear-gradient(90deg, #f3e9e1 0%, #efe8de 50%, #e9ebe2 100%);
+  }
+  .nav-tab {
+    @apply inline-flex min-h-11 items-center whitespace-nowrap rounded-full px-4 font-semibold text-ink-soft transition hover:bg-accent-soft hover:text-ink;
+  }
+  .nav-tab[aria-current="page"] {
+    @apply bg-accent text-white hover:bg-accent hover:text-white;
   }
   .text-link {
     @apply font-medium text-ink underline decoration-ink-soft/40 underline-offset-4 hover:decoration-ink;
@@ -57,7 +76,7 @@ body {
 
 /* 鍵盤使用者一定看得到焦點 */
 :focus-visible {
-  outline: 3px solid #1c2430;
+  outline: 3px solid #3b302a;
   outline-offset: 2px;
 }
 

@@ -16,10 +16,10 @@ export default function ModePicker({ mode, customNeeds, onChange, compact = fals
   return (
     <div>
       <fieldset>
-        <legend className={compact ? "sr-only" : "text-left font-semibold md:text-center md:text-sm md:tracking-[0.15em] md:text-ink-soft"}>
+        <legend className={compact ? "sr-only" : "text-left font-semibold"}>
           選擇你的需求模式
         </legend>
-        <div className={compact ? "space-y-1" : "mt-3 grid grid-cols-2 gap-2 text-left md:grid-cols-3"}>
+        <div className={compact ? "space-y-1" : "mt-3 grid grid-cols-2 gap-2 text-left md:grid-cols-3 xl:grid-cols-4"}>
           {MODE_ORDER.map((k) => {
             const m = MODES[k];
             const checked = mode === k;
@@ -27,7 +27,7 @@ export default function ModePicker({ mode, customNeeds, onChange, compact = fals
               <label
                 key={k}
                 className={`flex min-h-11 cursor-pointer items-start gap-3 rounded-xl border px-3 py-2 ${
-                  checked ? "border-ink bg-white shadow-[inset_0_0_0_1px_#1c2430]" : "border-line bg-white hover:border-ink-soft"
+                  checked ? "border-accent bg-white shadow-[inset_0_0_0_1px_#7a5d52]" : "border-line bg-white hover:border-ink-soft"
                 }`}
               >
                 <input
@@ -59,7 +59,7 @@ export default function ModePicker({ mode, customNeeds, onChange, compact = fals
       </fieldset>
 
       {mode === "custom" && (
-        <fieldset className={`mt-3 rounded-xl border border-line bg-white px-3 py-2 text-left ${compact ? "" : "md:mx-auto md:max-w-xl"}`}>
+        <fieldset className={`mt-3 rounded-xl border border-line bg-white px-3 py-2 text-left ${compact ? "" : "md:max-w-3xl"}`}>
           <legend className="px-1 font-semibold">我需要（可複選）</legend>
           {NEED_ORDER.map((n) => (
             <label key={n} className="flex min-h-11 cursor-pointer items-start gap-3 py-1">
