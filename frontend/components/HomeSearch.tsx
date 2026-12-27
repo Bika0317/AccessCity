@@ -102,7 +102,7 @@ function HomeView({ onNavigate, modeLabel, categories, busy, message, onSubmit, 
 
   return (
     <>
-      <section aria-labelledby="ask-h" className="flex flex-1 flex-col justify-center py-4 md:items-center md:py-10 md:text-center">
+      <section className="flex flex-1 flex-col justify-center py-4 md:items-center md:py-10 md:text-center">
         <p className="text-sm font-semibold tracking-[0.2em] text-ink-soft">AI 出行助理</p>
         <h1 id="ask-h" className="mt-3 text-3xl font-bold leading-tight md:text-5xl">
           今天想要找什麼設施？
