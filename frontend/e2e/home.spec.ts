@@ -50,16 +50,41 @@ test("可以只用鍵盤操作清單", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
 });
 
-// 推薦、路線要有 Groq 中繼站，只在測正式網站（設了 E2E_BASE_URL）時跑
+// 沒有 Groq 時走關鍵字備案，這兩項本機也能跑
+test("AI 出行助理：說了行政區就以它為中心推薦，並附資料來源與地圖編號", async ({ page }) => {
+  await page.goto("./");
+  await page.getByLabel("今天想要找什麼設施？").fill("大安區哪裡有飲水機");
+  await page.getByRole("button", { name: "開始找" }).click();
+  const picks = page.getByRole("list", { name: /推薦的地點/ });
+  await expect(picks).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText("以「大安區」為搜尋中心")).toBeVisible();
+  await expect(page.getByText("資料來源", { exact: true })).toBeVisible();
+  await picks.getByRole("button").first().click();
+  await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
+});
+
+test("AI 出行助理：沒有位置時追問，並可以接著回答捷運站", async ({ page }) => {
+  await page.goto("./");
+  await page.getByLabel("今天想要找什麼設施？").fill("想上廁所");
+  await page.getByRole("button", { name: "開始找" }).click();
+  const panel = page.locator('section[aria-labelledby="assistant-h"]');
+  await expect(panel.getByRole("button", { name: "使用我的位置" })).toBeVisible({ timeout: 45_000 });
+  await panel.getByLabel("繼續問 AI 出行助理").fill("市政府站");
+  await panel.getByRole("button", { name: "送出" }).click();
+  await expect(page.getByRole("list", { name: /推薦的地點/ })).toBeVisible({ timeout: 45_000 });
+  await expect(page.getByText(/以「捷運市政府站」為搜尋中心/)).toBeVisible();
+});
+
+// 路線要有中繼站，只在測正式網站（設了 E2E_BASE_URL）時跑
 test("問一句話 → 推薦 → 規劃路線", async ({ page }) => {
   test.skip(!process.env.E2E_BASE_URL, "需要正式網站的 Groq 中繼站");
   test.setTimeout(90_000);
   await page.goto("./");
-  await page.getByLabel("今天想要找什麼設施？").fill("阿嬤坐輪椅要上廁所");
+  await page.getByLabel("今天想要找什麼設施？").fill("台北車站附近，阿嬤坐輪椅要上廁所");
   await page.getByRole("button", { name: "開始找" }).click();
-  const picks = page.getByRole("heading", { name: "推薦給你" });
-  await expect(picks).toBeVisible({ timeout: 30_000 });
-  await page.locator('section[aria-labelledby="picks-h"] button').first().click();
+  const picks = page.getByRole("list", { name: /推薦的地點/ });
+  await expect(picks).toBeVisible({ timeout: 45_000 });
+  await picks.getByRole("button").first().click();
   await page.getByRole("button", { name: "規劃輪椅路線" }).click();
   await expect(page.getByText(/(輪椅|一般步行)路線 .+ 分鐘/)).toBeVisible({ timeout: 45_000 });
 });

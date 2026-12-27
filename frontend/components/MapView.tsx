@@ -30,6 +30,14 @@ interface Props {
   onCenterChange: (c: LatLng) => void;
   route?: GeoJSON.LineString | null; // 輪椅路線
   construction?: GeoJSON.FeatureCollection | null; // 今日施工
+  highlights?: Highlight[]; // AI 推薦的地點：編號與清單相同，不受類型篩選與聚合影響
+}
+
+export interface Highlight {
+  id: number;
+  lat: number;
+  lng: number;
+  rank: number;
 }
 
 const typeColorExpr = [
@@ -57,6 +65,7 @@ export default function MapView({
   onCenterChange,
   route = null,
   construction = null,
+  highlights = [],
 }: Props) {
   const container = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MLMap | null>(null);
@@ -195,6 +204,27 @@ export default function MapView({
             "circle-stroke-color": "#0f172a",
           },
         });
+        // AI 推薦：黑底白字編號的大圓點，畫在最上層，和清單編號一致
+        m.addSource("picks", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+        m.addLayer({
+          id: "picks",
+          type: "circle",
+          source: "picks",
+          paint: { "circle-radius": 15, "circle-color": "#1c2430", "circle-stroke-width": 3, "circle-stroke-color": "#ffffff" },
+        });
+        if (hasGlyphs) {
+          m.addLayer({
+            id: "picks-label",
+            type: "symbol",
+            source: "picks",
+            layout: { "text-field": ["to-string", ["get", "rank"]], "text-size": 15, "text-allow-overlap": true },
+            paint: { "text-color": "#ffffff" },
+          });
+        }
+        m.on("click", "picks", (e) => {
+          const id = e.features?.[0]?.properties?.id;
+          if (typeof id === "number") cb.current.onSelect(id);
+        });
         m.on("click", "points", (e) => {
           const id = e.features?.[0]?.properties?.id;
           if (typeof id === "number") cb.current.onSelect(id);
@@ -206,7 +236,7 @@ export default function MapView({
           const zoom = await src.getClusterExpansionZoom(f.properties?.cluster_id);
           m.easeTo({ center: (f.geometry as GeoJSON.Point).coordinates as [number, number], zoom });
         });
-        for (const layer of ["points", "clusters"]) {
+        for (const layer of ["points", "clusters", "picks"]) {
           m.on("mouseenter", layer, () => (m.getCanvas().style.cursor = "pointer"));
           m.on("mouseleave", layer, () => (m.getCanvas().style.cursor = ""));
         }
@@ -254,6 +284,28 @@ export default function MapView({
     for (const c of route.coordinates) b.extend(c as [number, number]);
     if (!b.isEmpty()) map.fitBounds(b, { padding: 60, maxZoom: 17 });
   }, [route, ready]);
+
+  // 推薦換了：更新編號點，並把地圖範圍調到看得到所有推薦（加上搜尋中心）
+  const highlightKey = highlights.map((h) => `${h.id}:${h.rank}`).join(",");
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!ready || !map) return;
+    (map.getSource("picks") as GeoJSONSource | undefined)?.setData({
+      type: "FeatureCollection",
+      features: highlights.map((h) => ({
+        type: "Feature",
+        geometry: { type: "Point", coordinates: [h.lng, h.lat] },
+        properties: { id: h.id, rank: h.rank },
+      })),
+    });
+    if (highlights.length === 0) return;
+    const b = new maplibregl.LngLatBounds();
+    for (const h of highlights) b.extend([h.lng, h.lat]);
+    b.extend([center.lng, center.lat]);
+    map.fitBounds(b, { padding: 70, maxZoom: 17, duration: 600 });
+    // 只在推薦換了時移動地圖
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [highlightKey, ready]);
 
   useEffect(() => {
     const map = mapRef.current;

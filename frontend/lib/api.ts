@@ -75,6 +75,11 @@ export function fetchNearby(
   return query((index) => nearby(index, center, radiusM, types, 100, tierOf), signal);
 }
 
+/** 整份設施資料（AI 出行助理的工具在瀏覽器裡查這份） */
+export function fetchIndex(signal?: AbortSignal) {
+  return query((index) => index, signal);
+}
+
 export function fetchGeojson(types: FacilityType[], signal?: AbortSignal) {
   return query((index) => geojson(index, types), signal);
 }

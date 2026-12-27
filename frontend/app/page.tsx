@@ -4,15 +4,17 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AlternativesSection from "@/components/AlternativesSection";
 import FacilityDetailPanel from "@/components/FacilityDetailPanel";
-import FacilityList, { FitBadges } from "@/components/FacilityList";
+import AssistantPanel from "@/components/AssistantPanel";
+import FacilityList from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import ModePicker from "@/components/ModePicker";
-import { ApiError, fetchAlternatives, fetchDashboard, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
+import { ApiError, fetchAlternatives, fetchDashboard, fetchFacility, fetchGeojson, fetchIndex, fetchNearby, fetchOverview } from "@/lib/api";
+import { cacheKey, cachedTurn, proxyCaller, rememberTurn, runAssistant, type AppliedSearch, type AssistantContext, type Turn, type UserLocation } from "@/lib/assistant";
 import type { Dashboard, UnusableItem } from "@/lib/dashboard";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
 import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
-import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
-import { FIT_LABEL, evaluate, isPersonalized, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
+import { AI_ENABLED, AI_ENDPOINT, walkTimes, wheelchairRoute, type Walk, type WheelchairRoute } from "@/lib/intent";
+import { evaluate, isPersonalized, loadMode, modeTypes, resolveMode, saveMode, tier, type ModeKey, type NeedKey, type SavedMode } from "@/lib/modes";
 import { isUnusable, type AlternativesResult } from "@/lib/alternatives";
 import type { FacilityDetail, FacilitySummary, FacilityType, LatLng, Overview } from "@/lib/types";
 
@@ -30,7 +32,7 @@ type LocState =
   | { kind: "default" }
   | { kind: "locating" }
   | { kind: "gps" }
-  | { kind: "map" }
+  | { kind: "map"; label?: string } // label：AI 依使用者說的捷運站或行政區移過去時的名稱
   | { kind: "error"; message: string };
 
 function errorText(e: unknown): string {
@@ -50,10 +52,7 @@ export default function HomePage() {
   // ---- 首頁問句 ----
   const [started, setStarted] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [reply, setReply] = useState<string | null>(null);
-  const [question, setQuestion] = useState<string | null>(null);
-  const [picks, setPicks] = useState<Pick[]>([]);
-  const [picksByAI, setPicksByAI] = useState(true);
+  const [turns, setTurns] = useState<Turn[]>([]); // AI 出行助理的對話（最近 10 輪）
   const [walks, setWalks] = useState<Record<number, Walk>>({});
   const [construction, setConstruction] = useState<ConstructionCollection | null>(null);
   const [nearest, setNearest] = useState<FacilitySummary | null>(null);
@@ -222,37 +221,6 @@ export default function HomePage() {
     };
   }, []);
 
-  // 從問句進來時，請 Groq 從最近的 10 筆挑推薦；每個問題只問一次（Groq 免費方案每分鐘 10 次）。
-  // Groq 忙碌或失敗時改列最近 3 筆，並標明是依距離。
-  // 有選模式時，候選清單已依需求排序，並把每筆的判定一起交給 Groq；Groq 仍只能從這 10 筆挑。
-  const recommendedFor = useRef<string | null>(null);
-  useEffect(() => {
-    const key = `${question}|${mode.key}|${mode.needs.join(",")}`;
-    if (!question || loading || items.length === 0 || recommendedFor.current === key) return;
-    recommendedFor.current = key;
-    const near = items.slice(0, 10);
-    const evals = near.map((f) => evaluate(f, mode));
-    const candidates = near.map((f, i) => ({
-      ...f,
-      fit: evals[i].fit === "none" ? undefined : FIT_LABEL[evals[i].fit],
-      fit_note: [evals[i].summary, evals[i].highlight && `無障礙：${evals[i].highlight}`].filter(Boolean).join("；") || undefined,
-    }));
-    recommend(question, candidates, undefined, personalized ? { key: mode.key, label: mode.label } : undefined).then((p) => {
-      if (recommendedFor.current !== key) return; // 已經換了問題或模式
-      setPicksByAI(p.length > 0);
-      setPicks(
-        p.length
-          ? p
-          : near.slice(0, 3).map((f, i) => ({
-              id: f.id,
-              reason: personalized
-                ? `${[evals[i].summary, evals[i].highlight && `無障礙：${evals[i].highlight}`].filter(Boolean).join("，") || "離搜尋中心最近"}，依需求與距離排序`
-                : "離搜尋中心最近",
-            })),
-      );
-    });
-  }, [question, items, loading, mode, personalized]);
-
   // 依實際步行道路算最近 25 筆（加上「最近一處」）的時間
   useEffect(() => {
     const targets = nearest ? [nearest] : items;
@@ -362,9 +330,7 @@ export default function HomePage() {
     setPendingCenter(null);
     setFlyToKey((k) => k + 1);
     setLoc({ kind: "map" });
-    setReply(null);
-    setQuestion(null);
-    setPicks([]);
+    setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
     setStarted(true);
@@ -383,18 +349,14 @@ export default function HomePage() {
     const nextTypes = modeTypes(m, available);
     setTypes(nextTypes);
     if (radius === (mode.radius ?? DEFAULT_RADIUS)) setRadius(m.radius ?? DEFAULT_RADIUS);
-    // 清單會重查：先清掉舊推薦，避免拿舊清單去問 Groq
     if (started) setLoading(true);
-    setPicks([]);
     const notice = `已切換為「${m.label}」模式，顯示 ${nextTypes.length} 種設施。`;
     modeNotice.current = started ? notice : "";
     setAnnounce(notice); // 首頁沒有清單，直接念這句；結果頁會跟查詢結果合成一句
   };
 
   const startWithMode = () => {
-    setReply(null);
-    setQuestion(null);
-    setPicks([]);
+    setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
     setStarted(true);
@@ -422,31 +384,89 @@ export default function HomePage() {
 
   const pick = (t: FacilityType) => {
     setTypes([t]);
-    setReply(null);
-    setQuestion(null);
-    setPicks([]);
+    setTurns([]);
     setSelected(null);
     setFiltersOpen(false);
     setStarted(true);
   };
 
-  const ask = (text: string) => {
-    setAsking(true);
-    setQuestion(text);
-    setPicks([]);
-    recommendedFor.current = null;
-    understand(text, categories.map((c) => c.key as FacilityType), labelByType)
-      .then((r) => {
-        setReply(r.reply);
-        if (r.types.length) {
-          setTypes(r.types);
-          setSelected(null);
-          setFiltersOpen(false);
-          setStarted(true);
-        }
-      })
-      .finally(() => setAsking(false));
+  // ---- AI 出行助理：Groq 決定查什麼，工具在瀏覽器用本站資料執行；失敗時改用關鍵字＋本站排序 ----
+  const askSeq = useRef(0);
+  const locationAsk = useRef<string | null>(null); // 在等位置的問題：定位成功後自動再問一次
+
+  const userLocationFor = (l: LocState, c: LatLng): UserLocation | null =>
+    l.kind === "gps"
+      ? { ...c, label: "你的位置", isGps: true }
+      : l.kind === "map"
+        ? { ...c, label: l.label ?? "地圖上選的位置", isGps: false }
+        : null; // 預設的臺北車站不算使用者的位置
+
+  // 清單與地圖跟著 AI 這次查的類型、半徑、地點走
+  const applySearch = (s: AppliedSearch | null, hasPicks: boolean) => {
+    if (!s) return;
+    setTypes(s.types);
+    setRadius(s.radius);
+    if (s.place) {
+      setCenter(s.center);
+      setPendingCenter(null);
+      setLoc({ kind: "map", label: s.place.name });
+      if (!hasPicks) setFlyToKey((k) => k + 1); // 有推薦時地圖會自己調到看得到所有推薦
+    }
   };
+
+  const ask = async (text: string, opts: { fresh?: boolean; shown?: string; replaceLast?: boolean; location?: UserLocation } = {}) => {
+    const seq = ++askSeq.current;
+    const history = opts.fresh ? [] : opts.replaceLast ? turns.slice(0, -1) : turns;
+    if (opts.fresh) setTurns([]);
+    setAsking(true);
+    setSelected(null);
+    setFiltersOpen(false);
+    setStarted(true);
+    const ctx: AssistantContext = {
+      location: opts.location ?? userLocationFor(loc, center),
+      mode,
+      available: categories.map((c) => c.key as FacilityType),
+      now: new Date(),
+    };
+    let turn: Turn;
+    try {
+      const index = await fetchIndex();
+      // 同一個問題 10 分鐘內不重問（Groq 免費方案每天 100 次）
+      const key = history.length === 0 ? cacheKey(text, ctx) : null;
+      turn = (key && cachedTurn(key)) || (await runAssistant(index, text, history, ctx, proxyCaller(AI_ENDPOINT)));
+      if (key) rememberTurn(key, turn);
+    } catch (e) {
+      turn = { question: text, reply: errorText(e), picks: [], sources: [], needLocation: false, by: "fallback", search: null, tools: [] };
+    }
+    if (seq !== askSeq.current) return; // 已經問了下一題
+    if (opts.shown) turn = { ...turn, shownQuestion: opts.shown };
+    setTurns([...history, turn].slice(-10));
+    applySearch(turn.search, turn.picks.length > 0);
+    setAnnounce(`AI 出行助理：${turn.reply}${turn.picks.length ? `推薦 ${turn.picks.length} 個地點。` : ""}`);
+    setAsking(false);
+  };
+
+  // 助理在等位置時按「使用我的位置」：定位成功就用同一個問題再問一次（取代等位置的那一輪）
+  const locateForAssistant = () => {
+    const last = turns.at(-1);
+    locationAsk.current = last?.needLocation ? last.question : null;
+    locate();
+  };
+  useEffect(() => {
+    if (loc.kind === "error") locationAsk.current = null;
+    if (loc.kind !== "gps" || !locationAsk.current) return;
+    const q = locationAsk.current;
+    locationAsk.current = null;
+    ask(q, { replaceLast: true, shown: `${q}（已提供我的位置）`, location: { ...center, label: "你的位置", isGps: true } });
+    // 只在定位結果出來時觸發
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loc.kind]);
+
+  const lastTurn = turns.at(-1);
+  const highlights = useMemo(
+    () => (lastTurn?.picks ?? []).map((p, i) => ({ id: p.id, lat: p.facility.lat, lng: p.facility.lng, rank: i + 1 })),
+    [lastTurn],
+  );
 
   if (!started && !overviewError) {
     return overview ? (
@@ -461,8 +481,8 @@ export default function HomePage() {
         categories={categories}
         lastUpdate={overview.last_data_update}
         busy={asking}
-        message={reply}
-        onSubmit={ask}
+        message={null}
+        onSubmit={(t) => ask(t, { fresh: true })}
         onPick={pick}
         dashboard={dashboard}
         dashboardError={dashboardError}
@@ -487,7 +507,9 @@ export default function HomePage() {
     loc.kind === "gps"
       ? "以你的位置為搜尋中心"
       : loc.kind === "map"
-        ? "以地圖上選的位置為搜尋中心"
+        ? loc.label
+          ? `以「${loc.label}」為搜尋中心`
+          : "以地圖上選的位置為搜尋中心"
         : loc.kind === "locating"
           ? "定位中…"
           : "以臺北車站為搜尋中心（尚未定位）";
@@ -675,45 +697,26 @@ export default function HomePage() {
             </FacilityDetailPanel>
           ) : (
             <>
-              {reply && (
-                <p className="mx-4 mt-3 rounded-xl border border-line bg-mist px-4 py-3 text-ink">{reply}</p>
-              )}
-              {picks.length > 0 && (
-                <section aria-labelledby="picks-h" className="card mx-4 mt-3 p-4">
-                  <h2 id="picks-h" className="font-semibold">
-                    推薦給你
-                  </h2>
-                  {!picksByAI && (
-                    <p className="text-sm text-ink-soft">
-                      AI 暫時忙碌，先依{personalized ? "需求與距離" : "距離"}列出最近的地點。
-                    </p>
-                  )}
-                  <ol className="mt-1 divide-y divide-line">
-                    {picks.map((p) => {
-                      const f = items.find((i) => i.id === p.id);
-                      return (
-                        f && (
-                          <li key={p.id}>
-                            <button type="button" onClick={() => select(f.id)} className="min-h-11 w-full py-2 text-left hover:bg-mist">
-                              <span className="block font-semibold">{f.name}</span>
-                              <span className="block text-sm text-ink-soft">
-                                {p.reason}・{walkText(f.distance_m, walks[f.id])}
-                              </span>
-                              {/* 網站自己依原始資料算的判定，不只靠模型的理由 */}
-                              {evaluations?.[f.id] && <FitBadges e={evaluations[f.id]} className="mt-1" />}
-                            </button>
-                          </li>
-                        )
-                      );
-                    })}
-                  </ol>
-                </section>
-              )}
+              <AssistantPanel
+                turns={turns}
+                busy={asking}
+                onAsk={(t) => ask(t)}
+                onLocate={locateForAssistant}
+                locating={loc.kind === "locating"}
+                onSelect={select}
+                walks={walks}
+                evaluate={personalized ? (f) => evaluate(f, mode) : undefined}
+                currentModeKey={mode.key}
+                onUseMode={(sr) => {
+                  changeMode(sr.modeKey, []);
+                  setTypes(sr.types);
+                }}
+              />
               <div className="space-y-2 border-b border-line px-4 py-3">
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    onClick={locate}
+                    onClick={locateForAssistant}
                     disabled={loc.kind === "locating"}
                     className="btn-primary"
                   >
@@ -869,6 +872,7 @@ export default function HomePage() {
             onCenterChange={setPendingCenter}
             route={selected ? (route?.geometry ?? null) : null}
             construction={construction}
+            highlights={highlights}
           />
         </section>
       </div>

@@ -4,7 +4,7 @@
 
 整個網站是**純靜態網頁**，部署在 GitHub Pages：不需要資料庫、後端伺服器或 Docker。GitHub Actions 每小時從臺北市資料大平臺同步一次。
 
-> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；生成式 AI 助理、市民回報、後台尚未實作。詳見文末「進度對照 P0」。
+> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；市民回報、後台尚未實作。詳見文末「進度對照 P0」。
 
 ## 架構
 
@@ -42,25 +42,39 @@ data.taipei CSV ──► Python ETL（解碼／正規化／座標轉換／去�
 
 > GitHub 會在公開 repo **60 天沒有任何 commit** 後暫停排程，屆時到 Actions 頁面按一下啟用即可。
 
-## 首頁問句與 Groq
+## AI 出行助理（Groq 工具呼叫）
 
-首頁問「今天想要找什麼設施？」，使用者打一句話後：
+首頁問「今天想要找什麼設施？」，或在結果頁的「AI 出行助理」繼續問。可以多輪對話，例如「市政府站附近的無障礙廁所」→「第一個現在能用嗎？」→「不能用的話有別的嗎？」。
 
-1. 有設定 Groq 中繼站：由 Groq 從本站的設施類型中挑出 1～3 種，並回一句話。
-2. 沒有設定或呼叫失敗：用關鍵字比對（例如「尿布」→ 親子廁所、「昏倒」→ AED）。
+```text
+瀏覽器 ──對話──► ai-proxy /api/chat ──► Groq（openai/gpt-oss-20b，工具呼叫）
+   ▲                                      │ 選一個工具
+   └──── 工具在瀏覽器裡用本站資料執行 ◄────┘
+         search_nearby      附近設施（依個人化模式排序，附狀態與符合程度）
+         facility_status    設施的官方狀態、維修排程、資料品質、來源
+         find_alternatives  設施不能用時的替代推薦
+```
 
-不論哪一種，設施與距離都由本站資料計算，模型不會產生地點。
+- **模型不會產生地點**：推薦只能是這一輪工具查到的設施編號，中繼站和網頁各檢查一次；地址、狀態、距離、無障礙判定都由網站顯示。
+- **回答附資料來源**：由網站依推薦設施的來源附上資料集名稱、發布單位、連結與本站同步時間（查了狀態時也附官方公告來源），不靠模型。
+- **地圖連動**：推薦以 1、2、3 編號標在地圖上（不受類型篩選與聚合影響），地圖自動調整到看得到全部；清單改成 AI 這次查的類型、半徑與地點。
+- **缺位置時追問**：使用者沒定位、也沒說地點時，助理會請他按「使用我的位置」或說捷運站／行政區；按下定位後自動用原本的問題再問一次。地點只認得臺北捷運站名（含「北車」「101」「西門町」等）與臺北市行政區，用本站資料的座標，不需要地理編碼服務。
+- **模式**：使用者說「我坐輪椅」「推嬰兒車」時，模型可以用該模式查詢；畫面會提示並提供「改用這個模式」，不會自己改掉使用者選的模式。
+- **Groq 免費方案的限制**：每分鐘 10 次、每天 100 次、每分鐘 8K token（2026-12 查 Groq 文件）。一個問題通常用 2 次（查一次＋回答），最多 3 次；同一問題 10 分鐘內不重問。
+- **失敗時的退路**：限流、當天額度用完、中繼站沒設定或連不上時，改用關鍵字判斷類型、從句子找捷運站或行政區，再依本站排序列出前 3 筆，並說明是備案。AI 查到一半才失敗時，直接用已查到的結果。
+- 找 AED 時回覆會先提醒撥打 119。
+
+程式：`ai-proxy/api/chat.js`（中繼站）、`frontend/lib/assistant.ts`（工具、對話、備案）、`frontend/components/AssistantPanel.tsx`（畫面）。舊的 `/api/ask` 保留但網頁已不再呼叫。
 
 GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一個小服務 `ai-proxy/`（Vercel Function）：
 
 1. 到 console.groq.com 建立 API 金鑰，並設定用量上限。
 2. 在 Vercel 匯入這個 repo，Root Directory 設為 `ai-proxy`，環境變數加上 `GROQ_API_KEY`（選填 `GROQ_MODEL`、`ALLOWED_ORIGIN`）。
-3. 部署完成後，到 GitHub repo 的 Settings → Secrets and variables → Actions → Variables，新增 `AI_ENDPOINT`，值為 `https://<你的專案>.vercel.app/api/ask`。
+3. 部署完成後，到 GitHub repo 的 Settings → Secrets and variables → Actions → Variables，新增 `AI_ENDPOINT`，值為 `https://<你的專案>.vercel.app/api/ask`（網頁會自動換成 `/api/chat`、`/api/route` 等）。
 4. 重新執行「同步資料並部署網站」workflow。
 
 中繼站另外提供：
 
-- **推薦**：網站把最近 10 筆設施交給 Groq，Groq 只能從中挑 1～3 筆，並附上理由。理由用使用者輸入的語言撰寫。
 - **輪椅路線** `/api/route`：使用 OpenRouteService 的 wheelchair 路線（避開階梯），需要在 Vercel 設定 `ORS_API_KEY`（openrouteservice.org 可免費申請）。只規劃 10 公里以內的路線；超過 1.5 公里時，另外提供 Google 地圖大眾運輸導航連結。
 
 **今日施工** `/api/construction`：代抓[臺北市今日施工](https://data.gov.tw/dataset/145619)（市府約每 10 分鐘更新，中繼站快取 10 分鐘），把 TWD97 座標轉成經緯度，並拿掉包商的人名與電話。施工範圍在地圖上以橘色顯示；設施頁會列出 150 公尺內的施工；路線經過施工路段時會提醒。
@@ -131,8 +145,11 @@ python -m app.etl purge-fixtures              # 刪除測試資料（commit 前�
 ```bash
 cd backend && python -m pytest -q
 
+cd ai-proxy && npm test          # 中繼站（假的 Groq）
+
 cd frontend
 npm run typecheck && npm test && npm run build
+GROQ_API_KEY=gsk_... node scripts/ai-eval.ts 1-10   # 真的問 Groq 跑 AI 測試案例（會用掉免費額度）
 npx playwright install chromium
 npm run dev                      # 另開一個終端機執行
 npm run test:e2e                 # 或 E2E_BASE_URL=https://<帳號>.github.io/<repo>/ 測正式網站
@@ -170,6 +187,6 @@ AccessCity/
 | 設施狀態與來源 | 完成：接上臺北捷運電梯預排保養時程與官網電梯施工公告；今天日間保養的出入口電梯顯示「維修中」並自動推薦替代設施，其餘維持「狀態未知」；保留公告歷史（見 docs/data_sources.md 第 4 節）。臨時故障沒有公開資料 |
 | 替代設施推薦 | 完成：設施不能用時依需求、狀態、距離、資料品質推薦附近替代設施，資訊卡顯示資料可信度 |
 | 首頁資料概況（Dashboard） | 完成：各類設施數量、狀態統計、目前官方標示不能用的設施、捷運電梯保養排程（今天、過去與未來 7 天、取消或改期）、各資料來源同步時間與失敗提醒 |
-| 生成式 AI 出行問答 | 未做 |
+| 生成式 AI 出行問答 | 完成：Groq 工具呼叫查本站資料（附近設施、模式篩選、設施狀態、替代推薦），多輪對話、缺位置追問、回答附資料來源、推薦標在地圖上；AI 不能用時改用關鍵字備案。30 組 AI 測試案例 |
 | 市民回報 | 未做 |
 | 響應式網頁 | 完成（手機地圖在上、清單在下、篩選可收合） |

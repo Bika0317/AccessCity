@@ -67,6 +67,7 @@ export async function understand(
 }
 
 export const AI_ENABLED = Boolean(ENDPOINT);
+export const AI_ENDPOINT = ENDPOINT;
 
 export interface Pick {
   id: number;
