@@ -4,7 +4,7 @@
 
 整個網站是**純靜態網頁**，部署在 GitHub Pages：不需要資料庫、後端伺服器或 Docker。GitHub Actions 每小時從臺北市資料大平臺同步一次。
 
-> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；市民回報、後台尚未實作。詳見文末「進度對照 P0」。
+> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；管理員後台尚未實作。詳見文末「進度對照 P0」。
 
 ## 架構
 
@@ -83,6 +83,33 @@ GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一�
 
 中繼站只接受 `ALLOWED_ORIGIN`（預設 `https://bika0317.github.io`）來的瀏覽器呼叫，每句最多 300 字。
 
+## 市民回報（Supabase＋AI 摘要分類）
+
+設施資訊卡的「市民回報」可以送出問題（類型、現場狀況描述、選填照片），也會列出這個設施最近的回報與審核狀態。
+
+```text
+瀏覽器 ──POST /api/reports──► ai-proxy（檢查、限頻、AI 整理）──► Supabase reports 資料表
+   │   （照片先在瀏覽器縮小、重新壓成 JPEG）        │                    report-photos 私人空間
+   └──GET /api/reports?facility=…◄───────────────┘（只回可公開的欄位）
+```
+
+- **金鑰不進網頁**：Supabase 的資料表與照片空間開啟 RLS 而且沒有任何 policy，網頁完全不能直接讀寫；只有 Vercel 中繼站用 secret key 存取。
+- **設施代碼**：`source_key:source_record_id`（例如 `taipei_aed:00572fa5aa135e7a`），每小時同步後不會變。
+- **AI 摘要分類**：Groq 讀描述，產生 30 字內摘要、分類（可修正使用者選的類型）、嚴重程度（輕微／中等／嚴重），並標記灌水或含個資。回報內容只當資料，不當指示。Groq 每天 100 次要和出行助理共用，所以回報每天最多用 40 次（`REPORT_AI_DAILY_LIMIT`）；超過或失敗時沿用使用者選的類型，照樣存起來。照片不送 AI。
+- **防濫用**：只收本站網頁來的呼叫；描述 5～500 字；照片 1.5 MB 內、只收 JPEG，伺服器再移除 EXIF（含 GPS 拍攝位置）；同一 IP 10 分鐘 3 則、24 小時 10 則、同一設施 1 小時 1 則；全站 24 小時 300 則；隱藏欄位擋簡單的機器人。IP 不存原文，只存加鹽雜湊。
+- **公開的內容**：被駁回或 AI 判斷為灌水的不顯示。AI 整理過且沒有個資的，顯示摘要與描述（電話、Email 會遮掉）；含個資的只顯示摘要；AI 沒整理的，審核通過前只顯示類型。照片審核通過後才產生 1 小時有效的連結。
+- **審核**：每筆預設「待審核」，`status`（pending／approved／rejected／resolved）、`reviewed_at`、`reviewed_by`、`review_note` 留給管理員後台。
+
+設定（一次就好）：
+
+1. 到 supabase.com 建立免費專案（區域選 Northeast Asia (Tokyo) 或 Southeast Asia (Singapore)）。
+2. 專案的 **SQL Editor** → 貼上 `supabase/schema.sql` 全部內容 → Run。會建立 `reports` 資料表與 `report-photos` 私人照片空間。
+3. **Project Settings → API Keys** 複製 secret key（`sb_secret_` 開頭；舊專案可用 service_role key），**Project Settings → Data API** 複製 Project URL。
+4. Vercel 的 ai-proxy 專案 → Settings → Environment Variables 新增 `SUPABASE_URL`、`SUPABASE_SECRET_KEY`、`REPORT_SALT`（任意一串長亂碼，用來雜湊 IP），然後 Redeploy。
+5. 網頁不需要另外設定：沿用 `AI_ENDPOINT`，自動改呼叫 `/api/reports`。中繼站還沒設定 Supabase 時，回報會顯示「回報功能還沒啟用」。
+
+程式：`ai-proxy/api/reports.js`、`ai-proxy/api/_supabase.js`（中繼站）、`frontend/lib/reports.ts`（壓縮照片、送出、查詢）、`frontend/components/ReportSection.tsx`（畫面）、`supabase/schema.sql`（資料表）。
+
 ## 個人化無障礙模式
 
 首頁與結果頁都能選模式，選擇記在瀏覽器（localStorage）。每個模式是一組「需求」，每項需求依設施原始欄位判定「有／無／資料不足」：
@@ -145,7 +172,7 @@ python -m app.etl purge-fixtures              # 刪除測試資料（commit 前�
 ```bash
 cd backend && python -m pytest -q
 
-cd ai-proxy && npm test          # 中繼站（假的 Groq）
+cd ai-proxy && npm test          # 中繼站（假的 Groq、假的 Supabase）
 
 cd frontend
 npm run typecheck && npm test && npm run build
@@ -169,6 +196,7 @@ AccessCity/
 ├── data/
 │   ├── raw/                     # 同步時下載的原始檔（不進版控）
 │   └── fixtures/                # 測試資料（虛構，名稱都含「測試」）
+├── supabase/schema.sql          # 市民回報的資料表與照片空間（在 Supabase SQL Editor 執行）
 ├── docs/                        # 資料來源、審核紀錄等
 └── .github/workflows/           # ci.yml（測試）、pages.yml（同步＋部署）
 ```
@@ -188,5 +216,5 @@ AccessCity/
 | 替代設施推薦 | 完成：設施不能用時依需求、狀態、距離、資料品質推薦附近替代設施，資訊卡顯示資料可信度 |
 | 首頁資料概況（Dashboard） | 完成：各類設施數量、狀態統計、目前官方標示不能用的設施、捷運電梯保養排程（今天、過去與未來 7 天、取消或改期）、各資料來源同步時間與失敗提醒 |
 | 生成式 AI 出行問答 | 完成：Groq 工具呼叫查本站資料（附近設施、模式篩選、設施狀態、替代推薦），多輪對話、缺位置追問、回答附資料來源、推薦標在地圖上；AI 不能用時改用關鍵字備案。30 組 AI 測試案例 |
-| 市民回報 | 未做 |
+| 市民回報 | 完成：資訊卡可對設施回報問題（類型、描述、選填照片），存在 Supabase（照片在私人 Storage），AI 產生摘要、分類與嚴重程度；可查看該設施最近的回報。防濫用：頻率限制、大小限制、RLS 全關只由中繼站寫入、照片移除拍攝位置資料。審核欄位預留給管理員後台 |
 | 響應式網頁 | 完成（手機地圖在上、清單在下、篩選可收合） |

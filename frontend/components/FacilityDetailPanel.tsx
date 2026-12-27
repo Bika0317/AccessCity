@@ -13,6 +13,7 @@ import { FIT_LABEL, VERDICT_LABEL, type Evaluation } from "@/lib/modes";
 import { quality as scoreQuality } from "@/lib/quality";
 import type { FacilityDetail } from "@/lib/types";
 import OfficialNotices from "./OfficialNotices";
+import ReportSection from "./ReportSection";
 
 interface Props {
   facility: FacilityDetail;
@@ -77,6 +78,8 @@ export default function FacilityDetailPanel({ facility: f, onBack, children, sta
         {f.official && <OfficialNotices info={f.official} />}
         {statusActions}
       </section>
+
+      <ReportSection facility={f} />
 
       <section className="mt-3" aria-labelledby="quality-h">
         <h3 id="quality-h" className="font-semibold">
