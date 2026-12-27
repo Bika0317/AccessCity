@@ -4,7 +4,7 @@
 
 整個網站是**純靜態網頁**，部署在 GitHub Pages：不需要資料庫、後端伺服器或 Docker。GitHub Actions 每小時從臺北市資料大平臺同步一次。
 
-> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；管理員後台尚未實作。詳見文末「進度對照 P0」。
+> 目前進度：**MVP**（2026-12-20）。資料同步、清洗、地圖與附近設施查詢已完成並有自動化測試；2026-12-27 加上市民回報與管理員後台（`/admin`）。詳見文末「進度對照 P0」。
 
 ## 架構
 
@@ -98,7 +98,7 @@ GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一�
 - **AI 摘要分類**：Groq 讀描述，產生 30 字內摘要、分類（可修正使用者選的類型）、嚴重程度（輕微／中等／嚴重），並標記灌水或含個資。回報內容只當資料，不當指示。Groq 每天 100 次要和出行助理共用，所以回報每天最多用 40 次（`REPORT_AI_DAILY_LIMIT`）；超過或失敗時沿用使用者選的類型，照樣存起來。照片不送 AI。
 - **防濫用**：只收本站網頁來的呼叫；描述 5～500 字；照片 1.5 MB 內、只收 JPEG，伺服器再移除 EXIF（含 GPS 拍攝位置）；同一 IP 10 分鐘 3 則、24 小時 10 則、同一設施 1 小時 1 則；全站 24 小時 300 則；隱藏欄位擋簡單的機器人。IP 不存原文，只存加鹽雜湊。
 - **公開的內容**：被駁回或 AI 判斷為灌水的不顯示。AI 整理過且沒有個資的，顯示摘要與描述（電話、Email 會遮掉）；含個資的只顯示摘要；AI 沒整理的，審核通過前只顯示類型。照片審核通過後才產生 1 小時有效的連結。
-- **審核**：每筆預設「待審核」，`status`（pending／approved／rejected／resolved）、`reviewed_at`、`reviewed_by`、`review_note` 留給管理員後台。
+- **審核**：每筆預設「待審核」，`status`（pending／approved／rejected／resolved）、`reviewed_at`、`reviewed_by`、`review_note` 由管理員後台填寫（見下一節）。
 
 設定（一次就好）：
 
@@ -109,6 +109,41 @@ GitHub Pages 是靜態網站，不能藏金鑰，所以 Groq 金鑰放在另一�
 5. 網頁不需要另外設定：沿用 `AI_ENDPOINT`，自動改呼叫 `/api/reports`。中繼站還沒設定 Supabase 時，回報會顯示「回報功能還沒啟用」。
 
 程式：`ai-proxy/api/reports.js`、`ai-proxy/api/_supabase.js`（中繼站）、`frontend/lib/reports.ts`（壓縮照片、送出、查詢）、`frontend/components/ReportSection.tsx`（畫面）、`supabase/schema.sql`（資料表）。
+
+## 管理員後台（`/admin`）
+
+網址：`https://bika0317.github.io/AccessCity/admin`（不列在網站上，也不給搜尋引擎收錄）。三個分頁：
+
+- **回報審核**：依狀態篩選（預設「待審核」），看描述原文、AI 摘要與分類、嚴重程度、灌水或個資標記、照片（10 分鐘有效的私人連結），改成已確認／未通過／已處理並寫備註。存檔時記下審核時間與審核者 Email。前台顯示規則照舊：未通過的不顯示，照片審核通過後才公開。
+- **同步紀錄**：各資料來源最近一次同步的結果、最近成功時間、錯誤摘要（超過 6 小時沒成功會標示），以及最近 72 次排程執行。資料來自 `status.json`（同步程式每次執行都會加一筆 `runs`）。
+- **AI 使用紀錄**：今天用了幾次（對照 Groq 免費方案每天 100 次）、最近 7 天每天各功能（出行助理、回報摘要、舊版問答）的次數、成功、限流、失敗與 token，以及最近 50 次呼叫。中繼站每次呼叫 Groq 都在 Supabase 的 `ai_usage` 記一筆，只記功能、結果、token 與耗時，不記使用者問的內容。
+
+```text
+瀏覽器 /admin ──Email＋密碼──► ai-proxy /api/admin?action=login ──► Supabase Auth 驗證
+      │                              │ 再查 public.admins：不在名單上就作廢 token、拒絕登入
+      │◄──────── access token（存在 sessionStorage，關分頁就登出）
+      └──Authorization: Bearer <token>──► /api/admin?action=reports｜review｜ai
+                                        每次都向 Supabase 確認 token 有效且仍是管理員，才用 secret key 讀寫
+```
+
+- **網頁沒有任何金鑰**：密碼只經過中繼站轉給 Supabase Auth，中繼站不存也不記錄。資料表照舊 RLS 全關，只有中繼站讀寫。
+- **管理員名單**：`public.admins` 資料表。帳號在 Supabase 建立、密碼自己設；只有加進名單的帳號能登入。從名單移除後，下一次呼叫（最多 30 秒快取）就失效。
+- **token**：Supabase 預設 1 小時，快過期時網頁用 refresh token 自動換新；換不到就要求重新登入。登出會作廢 token。
+
+設定（一次就好）：
+
+1. Supabase 的 **SQL Editor** → 貼上最新的 `supabase/schema.sql` 全部內容 → Run（可以重複執行，會新增 `admins`、`ai_usage` 兩張表）。
+2. **Authentication → Users → Add user → Create new user**：填管理員的 Email 與密碼，勾選 Auto Confirm User。
+3. **SQL Editor** 執行（換成剛才的 Email）：
+   ```sql
+   insert into public.admins (user_id, email)
+   select id, email from auth.users where email = '你的 Email'
+   on conflict (user_id) do nothing;
+   ```
+4. 建議：**Authentication → Sign In / Providers** 關掉「Allow new users to sign up」，避免有人自己註冊帳號（就算註冊了也不在名單上，登不進後台）。
+5. Vercel 不用新增環境變數（沿用 `SUPABASE_URL`、`SUPABASE_SECRET_KEY`），推到 main 後會自動重新部署。
+
+程式：`ai-proxy/api/admin.js`（登入、驗證、審核、AI 統計）、`ai-proxy/api/_supabase.js`（Supabase Auth 與資料表）、`ai-proxy/api/_lib.js`（AI 使用紀錄）、`frontend/lib/admin.ts`、`frontend/components/AdminApp.tsx`、`frontend/app/admin/page.tsx`、`backend/app/etl/pipeline.py` 的 `record_run`。
 
 ## 個人化無障礙模式
 
@@ -216,5 +251,6 @@ AccessCity/
 | 替代設施推薦 | 完成：設施不能用時依需求、狀態、距離、資料品質推薦附近替代設施，資訊卡顯示資料可信度 |
 | 首頁資料概況（Dashboard） | 完成：各類設施數量、狀態統計、目前官方標示不能用的設施、捷運電梯保養排程（今天、過去與未來 7 天、取消或改期）、各資料來源同步時間與失敗提醒 |
 | 生成式 AI 出行問答 | 完成：Groq 工具呼叫查本站資料（附近設施、模式篩選、設施狀態、替代推薦），多輪對話、缺位置追問、回答附資料來源、推薦標在地圖上；AI 不能用時改用關鍵字備案。30 組 AI 測試案例 |
-| 市民回報 | 完成：資訊卡可對設施回報問題（類型、描述、選填照片），存在 Supabase（照片在私人 Storage），AI 產生摘要、分類與嚴重程度；可查看該設施最近的回報。防濫用：頻率限制、大小限制、RLS 全關只由中繼站寫入、照片移除拍攝位置資料。審核欄位預留給管理員後台 |
+| 市民回報 | 完成：資訊卡可對設施回報問題（類型、描述、選填照片），存在 Supabase（照片在私人 Storage），AI 產生摘要、分類與嚴重程度；可查看該設施最近的回報。防濫用：頻率限制、大小限制、RLS 全關只由中繼站寫入、照片移除拍攝位置資料。審核欄位由管理員後台填寫 |
+| 管理員後台 | 完成：`/admin` 登入（Supabase Auth＋管理員名單，網頁不放金鑰），審核回報（描述、AI 摘要、照片、改狀態、備註），看各來源同步結果與最近 72 次執行，看 AI 每日用量與最近呼叫 |
 | 響應式網頁 | 完成（手機地圖在上、清單在下、篩選可收合） |

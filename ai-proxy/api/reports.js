@@ -187,7 +187,7 @@ export async function classify(v) {
       reasoning_effort: "low",
       temperature: 0.1,
     },
-    { timeoutMs: 12000 },
+    { timeoutMs: 12000, feature: "reports" },
   );
   if (!out.data) return null;
   let r;

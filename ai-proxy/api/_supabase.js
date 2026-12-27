@@ -125,3 +125,109 @@ export async function signedUrls(cfg, paths, expiresIn = 3600) {
     return {};
   }
 }
+
+// ───────────────────────── 管理員後台 ─────────────────────────
+
+/** 管理員看的欄位：全部，但不含 ip_hash（雜湊也不必給人看） */
+export const ADMIN_COLUMNS =
+  "id,created_at,updated_at,facility_key,facility_name,facility_type,issue_type,description,photo_path,ai_status,ai_category,ai_summary,ai_severity,ai_spam,ai_personal_info,status,reviewed_at,reviewed_by,review_note";
+
+/**
+ * Supabase Auth（GoTrue）。apikey 用中繼站的 secret key 表示是這個專案；
+ * 使用者登入後的身分由 Authorization: Bearer <使用者的 access token> 決定。
+ */
+async function auth(cfg, path, { method = "GET", body, token } = {}) {
+  const h = { apikey: cfg.key };
+  if (token) h.Authorization = `Bearer ${token}`;
+  if (body) h["Content-Type"] = "application/json";
+  let res;
+  try {
+    res = await fetch(`${cfg.url}/auth/v1${path}`, {
+      method,
+      headers: h,
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch (e) {
+    throw new SupabaseError(`auth fetch ${e.name}`);
+  }
+  if (!res.ok) {
+    // 400／401／403／422 是帳號、密碼或 token 不對；其他當成服務問題
+    if (![400, 401, 403, 422].includes(res.status)) console.error("supabase auth", res.status, path.split("?")[0]);
+    throw new SupabaseError(`auth ${res.status}`, res.status);
+  }
+  return res.json();
+}
+
+/** Email＋密碼登入；回 { access_token, refresh_token, expires_in, user } */
+export function passwordLogin(cfg, email, password) {
+  return auth(cfg, "/token?grant_type=password", { method: "POST", body: { email, password } });
+}
+
+export function refreshLogin(cfg, refreshToken) {
+  return auth(cfg, "/token?grant_type=refresh_token", { method: "POST", body: { refresh_token: refreshToken } });
+}
+
+/** 用 access token 問 Supabase 這是誰（同時驗證 token 沒過期、沒被登出） */
+export function getUser(cfg, token) {
+  return auth(cfg, "/user", { token });
+}
+
+export function logout(cfg, token) {
+  return auth(cfg, "/logout?scope=local", { method: "POST", token }).catch(() => null);
+}
+
+export async function isAdmin(cfg, userId) {
+  const res = await call(cfg, `/rest/v1/admins?${q({ select: "user_id", user_id: `eq.${userId}`, limit: "1" })}`);
+  const rows = await res.json();
+  return Array.isArray(rows) && rows.length === 1;
+}
+
+/** 後台列表：status 不給就是全部；回 { items, total } */
+export async function adminListReports(cfg, { status, limit = 30, offset = 0 } = {}) {
+  const params = { select: ADMIN_COLUMNS, order: "created_at.desc", limit: String(limit), offset: String(offset) };
+  if (status) params.status = `eq.${status}`;
+  const res = await call(cfg, `/rest/v1/reports?${q(params)}`, { headers: { Prefer: "count=exact" } });
+  const total = Number((res.headers.get("content-range") ?? "").split("/")[1]);
+  const items = await res.json();
+  return { items, total: Number.isFinite(total) ? total : items.length };
+}
+
+/** 改審核狀態；找不到回 null */
+export async function updateReport(cfg, id, patch) {
+  const res = await call(cfg, `/rest/v1/reports?${q({ id: `eq.${id}`, select: ADMIN_COLUMNS })}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", Prefer: "return=representation" },
+    body: JSON.stringify(patch),
+  });
+  const rows = await res.json();
+  return rows[0] ?? null;
+}
+
+/** 記一筆 AI 使用紀錄。沒設定 Supabase 或寫入失敗都不影響回答（最多等 3 秒）。 */
+export async function logAiUsage(row) {
+  const cfg = supabaseConfig();
+  if (!cfg) return;
+  try {
+    const res = await fetch(`${cfg.url}/rest/v1/ai_usage`, {
+      method: "POST",
+      headers: headers(cfg, { "Content-Type": "application/json", Prefer: "return=minimal" }),
+      body: JSON.stringify(row),
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!res.ok) console.error("ai_usage", res.status, (await res.text().catch(() => "")).slice(0, 200));
+  } catch (e) {
+    console.error("ai_usage", e.name);
+  }
+}
+
+export const AI_USAGE_COLUMNS = "created_at,feature,outcome,http_status,model,prompt_tokens,completion_tokens,total_tokens,latency_ms,retried";
+
+/** 某個時間之後的 AI 使用紀錄（新的在前，最多 limit 筆） */
+export async function listAiUsage(cfg, sinceIso, limit = 2000) {
+  const res = await call(
+    cfg,
+    `/rest/v1/ai_usage?${q({ select: AI_USAGE_COLUMNS, created_at: `gte.${sinceIso}`, order: "created_at.desc", limit: String(limit) })}`,
+  );
+  return res.json();
+}

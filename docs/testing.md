@@ -28,3 +28,13 @@ Big5 與 UTF-8（含 BOM）解碼、經緯度填反、TWD97 座標（兩種欄�
 | 工具、對話流程、備案 | `node --test lib/assistant.test.ts`（自編資料）：地點解析、缺位置、模式排序、狀態、替代、假模型的多輪對話、忙碌時備案 | 通過 |
 | 30 組 AI 測試案例 | `lib/assistant.cases.ts`；CI 用真的設施資料跑「AI 不能用時」的備案（`lib/assistant.cases.test.ts`） | 通過 |
 | 30 組案例問真的 Groq | `GROQ_API_KEY=... node scripts/ai-eval.ts` | 尚未執行（開發環境沒有金鑰；全部跑完約 70～90 次呼叫，會用掉大部分每日免費額度） |
+
+## 管理員後台（2026-12-27）
+
+| 項目 | 方式 | 結果 |
+| --- | --- | --- |
+| 中繼站 `/api/admin` | `cd ai-proxy && npm test`（`admin.test.mjs`，假的 Supabase Auth 與資料表）：登入、不是管理員時作廢 token、密碼錯、限流、更新 token、沒 token／假 token／非管理員一律 401／403、回報列表不給 ip_hash、照片 10 分鐘連結、審核只改審核欄位並記審核者、欄位檢查、登出、AI 每日統計（臺北日期）、Groq 每次呼叫記一筆且不記內容、記錄失敗不影響回答 | 通過（中繼站共 50 項） |
+| 網頁端 `lib/admin.ts` | `node --test lib/admin.test.ts`：登入狀態存取、token 過期先換新、401 時換新重試、換不到就登出、同步紀錄整理與摘要 | 通過 |
+| 同步紀錄 | `pytest`：`record_run` 只記這次跑過的來源、保留 72 次、CLI 寫入 `status.json` | 通過 |
+| 網頁畫面 | `next build` 產生 `/admin` 靜態頁 | 通過；開發環境沒有瀏覽器，畫面尚未實際操作 |
+| 真的 Supabase | 登入、審核、AI 紀錄寫入 | 尚未執行（需要先跑新版 schema.sql、建立管理員帳號） |

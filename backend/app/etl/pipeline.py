@@ -28,6 +28,8 @@ MIN_KEEP_RATIO = 0.5
 # 一次移除超過上次筆數的這個比例（通常是欄位改名造成 ID 全換），也視為異常
 MAX_REMOVE_RATIO = 0.5
 MAX_ISSUES = 200
+# status.json 保留最近幾次同步紀錄（每小時一次，約 3 天），給管理員後台看
+MAX_RUNS = 72
 FIXTURE_SUFFIX = "__fixture"
 
 Data = dict[str, Any]
@@ -67,6 +69,26 @@ def save(data: Data, status: Data, out_dir: Path = OUT_DIR) -> None:
     (out_dir / "status.json").write_text(
         json.dumps(status, ensure_ascii=False, sort_keys=True, indent=1) + "\n", encoding="utf-8", newline="\n"
     )
+
+
+def record_run(status: Data, started_at: str, command: str, ok: bool) -> Data:
+    """把這次同步跑過的來源（last_attempt_at 不早於開始時間）整理成一筆紀錄，加到 status["runs"] 最前面。
+    只留數量與公開的錯誤摘要；status.json 會跟著網站公開。"""
+    fields = ("status", "inserted", "updated", "removed", "rows_valid", "error")
+    sources = [
+        {"key": key, **{f: entry.get(f) for f in fields}}
+        for key, entry in sorted(status.get("sources", {}).items())
+        if (entry.get("last_attempt_at") or "") >= started_at
+    ]
+    run = {
+        "started_at": started_at,
+        "finished_at": _iso(_now()),
+        "command": command,
+        "ok": ok and all(s["status"] == "success" for s in sources),
+        "sources": sources,
+    }
+    status["runs"] = [run, *status.get("runs", [])][:MAX_RUNS]
+    return run
 
 
 def source_meta(key: str, as_fixture: bool = False) -> Data:

@@ -83,3 +83,37 @@ def test_save_raw_skips_unchanged_download(tmp_path, monkeypatch):
     assert pipeline.save_raw("k", b"a") == first  # 內容沒變：不多存
     assert pipeline.save_raw("k", b"b") != first  # 內容變了：存新檔
     assert len(list((tmp_path / "k").iterdir())) == 2
+
+
+def test_record_run_keeps_recent_history_of_touched_sources(store):
+    status = {"sources": {
+        "old_source": {"last_attempt_at": "2026-12-27T05:00:00Z", "status": "success"},
+        "a": {"last_attempt_at": "2026-12-27T06:00:01Z", "status": "success", "inserted": 2, "updated": 5,
+              "removed": 0, "rows_valid": 7, "error": None, "issues": [{"x": 1}]},
+        "b": {"last_attempt_at": "2026-12-27T06:00:02Z", "status": "failed", "error": "下載失敗：ConnectError"},
+    }}
+    run = pipeline.record_run(status, "2026-12-27T06:00:00Z", "sync --all", True)
+    assert [s["key"] for s in run["sources"]] == ["a", "b"]  # 這次沒跑的來源不列
+    assert run["ok"] is False  # 有來源失敗
+    assert run["sources"][0] == {"key": "a", "status": "success", "inserted": 2, "updated": 5, "removed": 0,
+                                 "rows_valid": 7, "error": None}  # 不帶 issues 明細
+    assert status["runs"][0] is run
+    for i in range(pipeline.MAX_RUNS + 5):
+        pipeline.record_run(status, "2099-01-01T00:00:00Z", "notices", True)
+    assert len(status["runs"]) == pipeline.MAX_RUNS
+    assert status["runs"][0]["ok"] is True and status["runs"][0]["sources"] == []
+
+
+def test_sync_command_writes_run_history(tmp_path, monkeypatch, fountain_bytes):
+    import sys
+    from app.etl import __main__ as cli
+    f = tmp_path / "fountain.csv"
+    f.write_bytes(fountain_bytes)
+    out = tmp_path / "out"
+    monkeypatch.setattr(sys, "argv", ["etl", "--out", str(out), "sync", "--source", "taipei_drinking_fountain", "--file", str(f)])
+    monkeypatch.setattr(pipeline, "DATA_RAW_DIR", tmp_path / "raw")
+    assert cli.main() == 0
+    status = json.loads((out / "status.json").read_text(encoding="utf-8"))
+    assert status["runs"][0]["command"] == "sync --source taipei_drinking_fountain"
+    assert status["runs"][0]["ok"] is True
+    assert status["runs"][0]["sources"][0]["key"] == "taipei_drinking_fountain"
