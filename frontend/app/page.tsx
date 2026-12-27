@@ -7,7 +7,8 @@ import FacilityDetailPanel from "@/components/FacilityDetailPanel";
 import FacilityList, { FitBadges } from "@/components/FacilityList";
 import HomeSearch from "@/components/HomeSearch";
 import ModePicker from "@/components/ModePicker";
-import { ApiError, fetchAlternatives, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
+import { ApiError, fetchAlternatives, fetchDashboard, fetchFacility, fetchGeojson, fetchNearby, fetchOverview } from "@/lib/api";
+import type { Dashboard, UnusableItem } from "@/lib/dashboard";
 import { TYPE_COLORS, TYPE_ORDER, formatDateTime, formatDistance, formatRadius, transitUrl, walkText } from "@/lib/format";
 import { constructionNear, constructionOnRoute, fetchConstruction, type ConstructionCollection } from "@/lib/construction";
 import { AI_ENABLED, recommend, understand, walkTimes, wheelchairRoute, type Pick, type Walk, type WheelchairRoute } from "@/lib/intent";
@@ -42,6 +43,9 @@ export default function HomePage() {
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [overviewKey, setOverviewKey] = useState(0);
   const typesInitialized = useRef(false);
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const [dashboardKey, setDashboardKey] = useState(0);
 
   // ---- 首頁問句 ----
   const [started, setStarted] = useState(false);
@@ -128,6 +132,16 @@ export default function HomePage() {
       .catch((e) => e.name !== "AbortError" && setOverviewError(errorText(e)));
     return () => ac.abort();
   }, [overviewKey]);
+
+  // 首頁資料概況：和設施清單共用同一次下載，另外只多讀狀態歷史
+  useEffect(() => {
+    const ac = new AbortController();
+    setDashboardError(null);
+    fetchDashboard(ac.signal)
+      .then(setDashboard)
+      .catch((e) => e.name !== "AbortError" && setDashboardError(errorText(e)));
+    return () => ac.abort();
+  }, [overviewKey, dashboardKey]);
 
   // 附近清單：依搜尋中心、半徑、類型
   useEffect(() => {
@@ -334,6 +348,29 @@ export default function HomePage() {
     });
   }, [lastSelectedId]);
 
+  // 從資料概況點一個不能用的設施：以它為搜尋中心打開結果頁，等搜尋中心更新後再打開資訊卡（距離才會以新中心計算）
+  const [pendingSelect, setPendingSelect] = useState<number | null>(null);
+  useEffect(() => {
+    if (pendingSelect === null || !started) return;
+    select(pendingSelect);
+    setPendingSelect(null);
+  }, [pendingSelect, started, select]);
+
+  const openFacility = (f: UnusableItem) => {
+    setTypes((prev) => (prev.includes(f.type) ? prev : [...prev, f.type]));
+    setCenter({ lat: f.lat, lng: f.lng });
+    setPendingCenter(null);
+    setFlyToKey((k) => k + 1);
+    setLoc({ kind: "map" });
+    setReply(null);
+    setQuestion(null);
+    setPicks([]);
+    setSelected(null);
+    setFiltersOpen(false);
+    setStarted(true);
+    setPendingSelect(f.id);
+  };
+
   // 切換模式＝套用這個模式建議的設施類型與排序。
   // 半徑只在使用者沒自己調過（仍是上一個模式的建議值）時才換成新模式的建議值。
   const modeNotice = useRef("");
@@ -427,6 +464,10 @@ export default function HomePage() {
         message={reply}
         onSubmit={ask}
         onPick={pick}
+        dashboard={dashboard}
+        dashboardError={dashboardError}
+        onRetryDashboard={() => setDashboardKey((k) => k + 1)}
+        onOpenFacility={openFacility}
       />
     ) : (
       <p className="surface-gradient flex h-dvh items-center justify-center text-ink-soft">資料載入中…</p>

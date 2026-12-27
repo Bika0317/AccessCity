@@ -140,3 +140,17 @@ test("按「這個不能用」用鍵盤就能找到替代設施，焦點移到�
   await first.click();
   await expect(page.getByRole("heading", { level: 3, name: "資料來源" })).toBeVisible();
 });
+
+test("首頁資料概況：看得到設施數量、狀態統計、最近異常或維修、資料更新時間", async ({ page }) => {
+  await page.goto("./");
+  await expect(page.getByRole("heading", { level: 2, name: "資料概況" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "設施狀態統計" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "最近異常或維修" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 3, name: "資料更新時間" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "各類設施數量" })).toBeVisible();
+  await expect(page.getByText(/狀態未知/).first()).toBeVisible();
+  // 手機寬度也不會出現橫向捲動
+  await page.setViewportSize({ width: 375, height: 800 });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
+  expect(overflow).toBe(false);
+});

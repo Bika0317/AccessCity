@@ -1,6 +1,7 @@
 // 資料來源是網站內的靜態 JSON（GitHub Actions 每小時更新），沒有後端伺服器。
 // 對外函式維持原本的樣子，畫面元件不用改。
 import { recommendAlternatives, type AlternativesOptions } from "./alternatives";
+import { buildDashboard, type HistoryFile } from "./dashboard";
 import { buildIndex, detail, geojson, nearby, overview, type Dataset, type Index, type SyncStatus } from "./data";
 import { taipeiDate, type NoticesFile } from "./notices";
 import type { FacilityDetail, FacilityType, LatLng } from "./types";
@@ -25,21 +26,33 @@ async function getJson<T>(name: string): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-let indexPromise: Promise<Index> | null = null;
-let indexDay = "";
+/** 一次下載的資料：查詢用的設施清單，加上首頁資料概況要用的原始檔 */
+interface Bundle {
+  index: Index;
+  sources: Dataset["sources"];
+  sync: SyncStatus | null;
+  notices: NoticesFile | null;
+}
 
-function loadIndex(): Promise<Index> {
+let bundlePromise: Promise<Bundle> | null = null;
+let bundleDay = "";
+
+function loadBundle(): Promise<Bundle> {
   // 官方保養排程依「今天」決定狀態：頁面開著跨過臺北午夜時重新載入一次
   const today = taipeiDate(new Date());
-  if (indexDay !== today) indexPromise = null;
-  indexDay = today;
-  indexPromise ??= Promise.all([
+  if (bundleDay !== today) bundlePromise = null;
+  bundleDay = today;
+  bundlePromise ??= Promise.all([
     getJson<Dataset>("facilities.json"),
     getJson<SyncStatus>("status.json").catch(() => null), // 只少了同步時間，不影響查詢
     getJson<NoticesFile>("notices.json").catch(() => null), // 官方公告（捷運電梯保養）；沒有就全部維持原狀態
-  ]).then(([ds, st, notices]) => buildIndex(ds, st, notices, new Date()));
-  indexPromise.catch(() => (indexPromise = null)); // 失敗時允許「重試」重新下載
-  return indexPromise;
+  ]).then(([ds, sync, notices]) => ({ index: buildIndex(ds, sync, notices, new Date()), sources: ds.sources, sync, notices }));
+  bundlePromise.catch(() => (bundlePromise = null)); // 失敗時允許「重試」重新下載
+  return bundlePromise;
+}
+
+function loadIndex(): Promise<Index> {
+  return loadBundle().then((b) => b.index);
 }
 
 async function query<T>(fn: (index: Index) => T, signal?: AbortSignal): Promise<T> {
@@ -75,4 +88,15 @@ export async function fetchFacility(id: number, from: LatLng | null, signal?: Ab
 /** 原設施不能用時，附近的替代設施（依需求、狀態、距離、資料品質排序） */
 export function fetchAlternatives(origin: FacilityDetail, opts: AlternativesOptions, signal?: AbortSignal) {
   return query((index) => recommendAlternatives(index, origin, opts), signal);
+}
+
+let historyPromise: Promise<HistoryFile | null> | null = null;
+
+/** 首頁資料概況：各類數量、狀態統計、最近異常或維修、各來源更新時間 */
+export async function fetchDashboard(signal?: AbortSignal) {
+  // 狀態歷史只用來算「取消或改期」，讀不到就略過
+  historyPromise ??= getJson<HistoryFile>("status_history.json").catch(() => null);
+  const [b, history] = await Promise.all([loadBundle(), historyPromise]);
+  signal?.throwIfAborted();
+  return buildDashboard(b.index, b.sources, b.notices, history, b.sync, new Date());
 }

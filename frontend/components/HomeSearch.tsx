@@ -1,5 +1,7 @@
 import { useState } from "react";
+import HomeDashboard from "@/components/HomeDashboard";
 import ModePicker from "@/components/ModePicker";
+import type { Dashboard, UnusableItem } from "@/lib/dashboard";
 import { formatDateTime } from "@/lib/format";
 import type { ModeKey, NeedKey } from "@/lib/modes";
 import type { CountItem, FacilityType } from "@/lib/types";
@@ -18,12 +20,18 @@ interface Props {
   message: string | null;
   onSubmit: (text: string) => void;
   onPick: (type: FacilityType) => void;
+  dashboard: Dashboard | null; // 資料概況；載入中或失敗時為 null
+  dashboardError: string | null;
+  onRetryDashboard: () => void;
+  onOpenFacility: (f: UnusableItem) => void;
 }
 
 // 版面參考「置中大問句＋搜尋框＋分類標籤」的搜尋型首頁模板；手機改成靠左標題＋整排清單，手指好點
-export default function HomeSearch({ mode, customNeeds, onModeChange, modeLabel, personalized, onStartMode, announce, categories, lastUpdate, busy, message, onSubmit, onPick }: Props) {
+export default function HomeSearch({ mode, customNeeds, onModeChange, modeLabel, personalized, onStartMode, announce, categories, lastUpdate, busy, message, onSubmit, onPick, dashboard, dashboardError, onRetryDashboard, onOpenFacility }: Props) {
   const [text, setText] = useState("");
   const total = categories.reduce((n, c) => n + c.count, 0);
+  const max = Math.max(1, ...categories.map((c) => c.count));
+  const unusableByType = Object.fromEntries((dashboard?.by_type ?? []).map((t) => [t.key, t.unusable]));
 
   return (
     <div className="surface-gradient min-h-dvh">
@@ -75,10 +83,24 @@ export default function HomeSearch({ mode, customNeeds, onModeChange, modeLabel,
           </p>
         </section>
 
+        {dashboard ? (
+          <HomeDashboard data={dashboard} onOpenFacility={onOpenFacility} />
+        ) : dashboardError ? (
+          <div role="alert" className="mt-10 rounded-xl border border-red-700 bg-red-50 px-4 py-3 text-left text-red-900">
+            <p>資料概況暫時載入不到：{dashboardError}</p>
+            <button type="button" onClick={onRetryDashboard} className="mt-2 min-h-11 rounded border border-red-700 px-3 font-semibold">
+              重新嘗試
+            </button>
+          </div>
+        ) : (
+          <p className="mt-10 text-ink-soft">資料概況載入中…</p>
+        )}
+
         <section aria-labelledby="cats-h" className="mt-10 md:mt-12">
           <h2 id="cats-h" className="text-left font-semibold md:text-center md:text-sm md:tracking-[0.15em] md:text-ink-soft">
-            目前有的設施資料
+            各類設施數量
           </h2>
+          <p className="mt-1 text-left text-sm text-ink-soft md:text-center">點選類型，查看附近的設施</p>
           <ul className="card mt-3 divide-y divide-line overflow-hidden md:grid md:grid-cols-3 md:gap-3 md:divide-y-0 md:overflow-visible md:border-0 md:bg-transparent">
             {categories.map((c) => (
               <li key={c.key}>
@@ -87,15 +109,24 @@ export default function HomeSearch({ mode, customNeeds, onModeChange, modeLabel,
                   onClick={() => onPick(c.key as FacilityType)}
                   className="flex min-h-13 w-full items-center justify-between gap-3 px-4 py-3 text-left font-semibold transition hover:bg-mist md:h-full md:rounded-xl md:border md:border-line md:bg-white md:hover:border-ink-soft md:hover:bg-white"
                 >
-                  <span>{c.label}</span>
-                  <span className="shrink-0 whitespace-nowrap text-sm font-normal tabular-nums text-ink-soft">{c.count.toLocaleString()} 筆</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block">{c.label}</span>
+                    {/* 長度代表筆數多寡，旁邊有寫出筆數，不只靠長度 */}
+                    <span className="mt-1.5 block h-1.5 rounded-full bg-mist" aria-hidden="true">
+                      <span className="block h-full rounded-full bg-ink-soft/70" style={{ width: `${Math.max(2, (c.count / max) * 100)}%` }} />
+                    </span>
+                  </span>
+                  <span className="shrink-0 whitespace-nowrap text-right text-sm font-normal tabular-nums text-ink-soft">
+                    {c.count.toLocaleString()} 筆
+                    {unusableByType[c.key] > 0 && <span className="block font-semibold text-amber-900">{unusableByType[c.key]} 筆不能用</span>}
+                  </span>
                 </button>
               </li>
             ))}
           </ul>
         </section>
 
-        <p className="mt-8 text-sm text-ink-soft">資料最後同步：{formatDateTime(lastUpdate)}・來源：臺北市資料大平臺</p>
+        <p className="mt-8 text-sm text-ink-soft">資料最後同步：{formatDateTime(lastUpdate)}・來源：臺北市資料大平臺、臺北捷運</p>
       </main>
     </div>
   );

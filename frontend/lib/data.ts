@@ -68,7 +68,15 @@ export interface Dataset {
 
 /** status.json：每次同步的結果；本機沒跑過同步時可能不存在 */
 export interface SyncStatus {
-  sources: Record<string, { last_success_at: string | null }>;
+  sources: Record<
+    string,
+    {
+      last_success_at: string | null;
+      last_attempt_at?: string | null;
+      status?: "success" | "failed" | string; // 最近一次同步的結果
+      error?: string | null; // 失敗原因摘要（完整內容在 Actions 日誌）
+    }
+  >;
 }
 
 export type Index = FacilityDetail[];
