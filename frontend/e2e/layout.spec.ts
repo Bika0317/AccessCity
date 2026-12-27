@@ -54,7 +54,7 @@ for (const size of SIZES) {
         // 頁面至少和視窗一樣高（底色不會在內容下面斷掉）
         const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
         expect(pageHeight).toBeGreaterThanOrEqual(size.height);
-        const root = await box(page, "body > div");
+        const root = await box(page, "[data-page-root]");
         expect(root.height).toBeGreaterThanOrEqual(size.height - 1);
 
         await page.screenshot({ path: `test-results/screens/${size.name}-${v.hash.slice(1) || "home"}.png`, fullPage: true });
@@ -85,15 +85,15 @@ for (const size of SIZES) {
       const nav = await box(page, "header.nav-bar");
       const map = await box(page, 'section[aria-label^="設施地圖"]');
       const list = await box(page, "main#main");
-      if (size.width >= 768) {
-        // 桌機：清單在左、地圖在右，兩者都從導覽列下方延伸到視窗底部（只留 16px 邊距）
+      if (size.width >= 1024) {
+        // 桌機（1024 以上）：清單在左、地圖在右，兩者都從導覽列下方延伸到視窗底部（只留 16px 邊距）
         expect(map.x + map.width).toBeGreaterThanOrEqual(size.width - 17);
         expect(map.y + map.height).toBeGreaterThanOrEqual(size.height - 17);
         expect(list.y + list.height).toBeGreaterThanOrEqual(size.height - 17);
         expect(map.y).toBeLessThanOrEqual(nav.y + nav.height + 17);
         expect(map.width).toBeGreaterThan(size.width / 2);
       } else {
-        // 手機：地圖在上、清單在下，地圖滿版寬，清單延伸到視窗底部
+        // 手機與直立平板：地圖在上、清單在下，地圖滿版寬，清單延伸到視窗底部
         expect(map.width).toBe(size.width);
         expect(map.y).toBeLessThanOrEqual(nav.y + nav.height + 1);
         expect(list.y + list.height).toBeGreaterThanOrEqual(size.height - 1);

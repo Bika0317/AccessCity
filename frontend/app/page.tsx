@@ -132,9 +132,9 @@ export default function HomePage() {
   const mainRef = useRef<HTMLElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
 
-  // 手機上篩選預設收合，讓清單直接看得到
+  // 手機與平板（地圖在上）篩選預設收合，讓清單直接看得到
   useEffect(() => {
-    if (window.matchMedia("(max-width: 767px)").matches) setFiltersOpen(false);
+    if (window.matchMedia("(max-width: 1023px)").matches) setFiltersOpen(false);
     setSaved(loadMode());
   }, []);
 
@@ -522,7 +522,7 @@ export default function HomePage() {
         onOpenFacility={openFacility}
       />
     ) : (
-      <div className="surface-gradient flex min-h-dvh flex-col">
+      <div data-page-root className="surface-gradient flex min-h-dvh flex-col">
         <SiteNav current={view} onNavigate={go} />
         <p className="flex flex-1 items-center justify-center text-ink-soft">資料載入中…</p>
       </div>
@@ -552,7 +552,7 @@ export default function HomePage() {
   const evaluations = personalized ? Object.fromEntries(items.map((f) => [f.id, evaluate(f, mode)])) : undefined;
 
   return (
-    <div className="flex h-dvh flex-col bg-mist">
+    <div data-page-root className="flex h-dvh flex-col bg-mist">
       {/* 返回箭頭：看設施資訊卡時回到清單，看清單時回首頁 */}
       <SiteNav
         current="map"
@@ -571,13 +571,14 @@ export default function HomePage() {
         {announce}
       </p>
 
-      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/* 手機：地圖在上；DOM 與桌機一樣清單在前，鍵盤與螢幕報讀先到清單 */}
+      <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+        {/* 手機與直立平板：地圖在上、清單在下；寬度 1024 以上才左右並排（平板並排時地圖太窄）。
+            DOM 與桌機一樣清單在前，鍵盤與螢幕報讀先到清單 */}
         <main
           id="main"
           ref={mainRef}
           tabIndex={-1}
-          className="order-2 min-h-0 flex-1 overflow-y-auto bg-white md:order-1 md:m-4 md:mr-0 md:w-[420px] md:flex-none xl:w-[460px] md:rounded-2xl md:border md:border-line md:shadow-sm"
+          className="order-2 min-h-0 flex-1 overflow-y-auto bg-white lg:order-1 lg:m-4 lg:mr-0 lg:w-[420px] lg:flex-none lg:rounded-2xl lg:border lg:border-line lg:shadow-sm xl:w-[460px]"
         >
           {overviewError && !overview ? (
             <div role="alert" className="m-4 rounded border border-red-700 bg-red-50 px-3 py-2 text-red-900">
@@ -893,7 +894,7 @@ export default function HomePage() {
           )}
         </main>
 
-        <section aria-label="設施地圖（可拖曳選擇搜尋位置；鍵盤使用者請用設施清單）" className="order-1 h-[35dvh] shrink-0 overflow-hidden md:order-2 md:m-4 md:h-auto md:flex-1 md:rounded-2xl md:border md:border-line">
+        <section aria-label="設施地圖（可拖曳選擇搜尋位置；鍵盤使用者請用設施清單）" className="order-1 h-[35dvh] shrink-0 overflow-hidden lg:order-2 lg:m-4 lg:h-auto lg:flex-1 lg:rounded-2xl lg:border lg:border-line">
           <MapView
             data={geojson}
             center={center}

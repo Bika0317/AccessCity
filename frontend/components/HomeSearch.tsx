@@ -48,7 +48,7 @@ export default function HomeSearch(props: Props) {
   const { view, onNavigate, announce, lastUpdate } = props;
 
   return (
-    <div className="surface-gradient flex min-h-dvh flex-col">
+    <div data-page-root className="surface-gradient flex min-h-dvh flex-col">
       <SiteNav
         current={view}
         onNavigate={onNavigate}
