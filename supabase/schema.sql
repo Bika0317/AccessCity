@@ -57,6 +57,8 @@ create trigger reports_touch before update on public.reports
 -- RLS 開啟、沒有 policy＝anon 與登入使用者都不能讀寫；service_role 不受 RLS 限制
 alter table public.reports enable row level security;
 revoke all on public.reports from anon, authenticated;
+-- 新的 Supabase 專案不會自動把新資料表權限給 service_role，要明確給中繼站讀寫
+grant select, insert, update, delete on public.reports to service_role;
 
 -- 照片空間：私人（不公開網址），單檔上限 2 MB，只收 JPEG
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
